@@ -93,7 +93,7 @@ footer{padding:1.25rem max(1rem,4vw);border-top:1px solid var(--line);color:var(
 <p class="eyebrow">RIS Investigación · Chile · 2019</p>
 <h1>Mortalidad por ingreso y descomposición de Horiuchi</h1>
 <p>Manual epidemiológico y de código. Tabla de vida de período por edad cumplida en 2019, con exposición y defunciones de resolución mensual. El flujo parte de los paneles de ingreso per cápita del hogar ya construidos.</p>
-<p class="version">Versión mensual documentada del 24 de noviembre de 2026</p>
+<p class="version">Versión mensual documentada del 11 de diciembre de 2026</p>
 </div>
 </header>
 <div class="wrap">
@@ -102,6 +102,7 @@ footer{padding:1.25rem max(1rem,4vw);border-top:1px solid var(--line);color:var(
 <ol>
 <li><a href="#mensual-vigente">Método vigente por edad cumplida</a></li>
 <li><a href="#mensual-persona-tiempo">Persona-tiempo y cumpleaños</a></li>
+<li><a href="#mensual-catalogo-causas">Causas por edad y macrocausas</a></li>
 <li><a href="#mensual-ejecucion">Ejecutar y leer salidas mensuales</a></li>
 <li><a href="#metodo-historico">Método histórico</a></li>
 <li><a href="#estimando">Qué estimaba el método histórico</a></li>
@@ -156,7 +157,7 @@ footer{padding:1.25rem max(1rem,4vw);border-top:1px solid var(--line);color:var(
 </tbody>
 </table>
 <p>Los pesos del mismo mes corresponden a días desconocidos modelados como uniformes e independientes, con el orden de nacimiento y muerte conocido en los nacimientos del mismo mes. Cuando cumpleaños y muerte caen en el mismo mes de un año posterior al nacimiento, el tiempo esperado hasta el primero de ambos eventos es 1/3 de mes y el tiempo esperado después del cumpleaños si precede a la muerte, ponderado sobre ambos órdenes posibles, es 1/6 de mes. Es una aproximación mensual. Si se dispone del día, puede asignarse el orden y el tiempo exactos.</p>
-<figure class="source-code"><figcaption><code>horiuchi_seguimiento_mensual_2019.R</code> · líneas 861–870. Distribución de la exposición por mes de cumpleaños o nacimiento y salida por muerte.</figcaption><pre><code class="language-r">  salida &lt;- ifelse(muerte, d + 0.5, 12)
+<figure class="source-code"><figcaption><code>horiuchi_seguimiento_mensual_2019.R</code> · líneas 928–937. Distribución de la exposición por mes de cumpleaños o nacimiento y salida por muerte.</figcaption><pre><code class="language-r">  salida &lt;- ifelse(muerte, d + 0.5, 12)
   meses_anterior &lt;- pmin(mes_cumple + 0.5, salida)
   meses_nueva &lt;- pmax(0, salida - mes_cumple - 0.5)
   # Aniversario y muerte sin dia: E[min(U,V)] = 1/3;
@@ -170,20 +171,177 @@ footer{padding:1.25rem max(1rem,4vw);border-top:1px solid var(--line);color:var(
 <h3 id="mensual-reglas-edad">Decil parental, decil administrativo y clasificación de causa</h3>
 <p>Cada tramo de seguimiento usa sus propias edad y clasificación. Antes de cumplir cinco años, se aplica el decil parental de acuerdo con la regla del proyecto. Se prioriza al padre identificado de forma única y se usa la madre identificada de forma única cuando no se identifica padre. Desde el quinto cumpleaños se usa el decil administrativo asignado a la propia persona en el panel estricto o laxo de esa corrida. Un cumpleaños de cinco años puede cambiar tanto la edad como el decil. Por ejemplo, ante defunción en el mismo mes, el peso 0,5 anterior se asigna con el decil parental y el peso 0,5 posterior con el decil administrativo, si ambos se conocen. Si uno de los deciles falta, ese tramo queda sin clasificación para el método y debe figurar en la auditoría de cobertura.</p>
 <p>Las muertes hasta los 17 años se clasifican con la taxonomía pediátrica. Desde los 18 años se aplica la taxonomía adulta. Si un evento se divide entre los 17 y los 18 años, cada parte se clasifica con las reglas de su edad. El numerador conserva una muerte en total antes de exclusiones de cobertura o del truncamiento. Para comparar contribuciones por causa entre variantes hay que cotejar la misma definición de causa, incluidas las categorías residuales.</p>
-<figure class="source-code"><figcaption><code>horiuchi_seguimiento_mensual_2019.R</code> · líneas 1006–1010. Selección de decil y dominio para cada edad alcanzada.</figcaption><pre><code class="language-r">      edad &lt;- periodo$edad
+<figure class="source-code"><figcaption><code>horiuchi_seguimiento_mensual_2019.R</code> · líneas 1126–1130. Selección de decil y dominio para cada edad alcanzada.</figcaption><pre><code class="language-r">      edad &lt;- periodo$edad
       decil &lt;- deciles_por_edad_alcanzada(administrativo, parental, edad)
       if (cierre == &quot;abierto_100_mas&quot;) edad &lt;- pmin(edad, 100L)
       en_dominio &lt;- edad %in% EDADES_QX_0_100
       incluido &lt;- en_dominio &amp; !is.na(decil) &amp; periodo$meses &gt; 0</code></pre></figure>
 
+
+<h3 id="mensual-catalogo-causas">Causas de muerte según edad y macrocausas comparables</h3>
+<p>La clasificación detallada distingue <strong>18 causas de 0 a 17 años</strong> y <strong>20 causas a partir de los 18 años</strong>. Dos etiquetas coinciden entre ambos catálogos, por lo que el CSV contiene 36 etiquetas distintas. Las <strong>23 macrocausas</strong> se definen con la misma regla a todas las edades. En 100+, los códigos de causa siguen la clasificación adulta.</p>
+<ul>
+<li><a href="#catalogo-detallado-pediatrico">Catálogo pediátrico de 0 a 17 años</a></li>
+<li><a href="#catalogo-detallado-adulto">Catálogo adulto de los 18 años en adelante</a></li>
+<li><a href="#mensual-macrocausas">Grupos amplios por CIE-10 a todas las edades</a></li>
+<li><a href="#mensual-agregacion-causas">Cómo se calculan los aportes por edad y macrocausa</a></li>
+</ul>
+<section aria-labelledby="catalogo-detallado-pediatrico">
+  <h4 id="catalogo-detallado-pediatrico">Catálogo detallado a edades 0–17</h4>
+  <p>El motor elige el catálogo según la edad cumplida en el tramo al que atribuye la defunción. Si muerte y cumpleaños 18 caen en el mismo mes, puede asignar media defunción a los 17 y media a los 18, con la clasificación que corresponde a cada edad.</p>
+  <p>Las reglas usan los códigos CIE-10 del campo indicado, después de pasarlos a mayúsculas y retirar los puntos y espacios. Los rangos pediátricos se comparan con el código completo, de tres caracteres o con un carácter alfanumérico adicional cuando el patrón lo admite. Los códigos con un cuarto carácter explícito, como <code>Y87.0</code>, se comparan de forma exacta. La primera regla que coincide determina el grupo.</p>
+  <table>
+    <caption>Dieciocho causas pediátricas y reglas para asignarlas</caption>
+    <thead>
+      <tr><th scope="col">Grupo</th><th scope="col">Causa</th><th scope="col">Campo</th><th scope="col">Códigos CIE-10</th><th scope="col">Precedencia y excepciones</th></tr>
+    </thead>
+    <tbody>
+        <tr><td>1</td><th scope="row">Afecciones originadas en el período perinatal</th><td><code>diag1</code></td><td>P00–P96</td><td>Entre los primeros grupos específicos.</td></tr>
+        <tr><td>2</td><th scope="row">Síndrome de muerte súbita del lactante</th><td><code>diag1</code></td><td>R95</td><td>Se evalúa antes de causas mal definidas.</td></tr>
+        <tr><td>3</td><th scope="row">Malformaciones congénitas del corazón y sistema circulatorio</th><td><code>diag1</code></td><td>Q20–Q28</td><td>Q29 se asigna a Otras causas naturales.</td></tr>
+        <tr><td>4</td><th scope="row">Otras malformaciones congénitas y anomalías cromosómicas</th><td><code>diag1</code></td><td>Q00–Q19 y Q30–Q99</td><td>Q29 queda fuera de este rango.</td></tr>
+        <tr><td>5</td><th scope="row">Leucemias</th><td><code>diag1</code></td><td>C91–C95</td><td>Precede a Otras neoplasias.</td></tr>
+        <tr><td>6</td><th scope="row">Tumores del sistema nervioso central</th><td><code>diag1</code></td><td>C70–C72, D32–D33 y D42–D43</td><td>Precede a Otras neoplasias.</td></tr>
+        <tr><td>7</td><th scope="row">Linfomas</th><td><code>diag1</code></td><td>C81–C86 y C96</td><td>Precede a Otras neoplasias.</td></tr>
+        <tr><td>8</td><th scope="row">Otras neoplasias</th><td><code>diag1</code></td><td>C00–C97 y D00–D48</td><td>Quedan los códigos que superan las reglas 5–7 sin coincidencia. C61 queda aquí y pertenece al macrogrupo cáncer.</td></tr>
+        <tr><td>9</td><th scope="row">Enfermedades infecciosas y parasitarias</th><td><code>diag1</code></td><td>A00–A99, B00–B99, G00–G04, U07.1, U07.2, U09.9 y U10.9</td><td>Los cuatro códigos U indicados se comparan de forma exacta una vez normalizados.</td></tr>
+        <tr><td>10</td><th scope="row">Enfermedades respiratorias</th><td><code>diag1</code></td><td>J00–J99</td><td>Ver la regla adulta para las subdivisiones de J.</td></tr>
+        <tr><td>11</td><th scope="row">Enfermedades del sistema nervioso</th><td><code>diag1</code></td><td>G05–G99</td><td>G00–G04 entran por la regla 9.</td></tr>
+        <tr><td>12</td><th scope="row">Otras causas naturales</th><td><code>diag1</code></td><td>A00–Q99 y U00–U99</td><td>Residual natural. Se evalúa al final, luego de la causa externa residual.</td></tr>
+        <tr><td>13</td><th scope="row">Accidentes de tránsito</th><td><code>diag2</code></td><td>Códigos V con subcategoría de tres dígitos que acepta <code>es_acc_transito()</code></td><td>Predicado heredado detallado debajo.</td></tr>
+        <tr><td>14</td><th scope="row">Ahogamiento accidental</th><td><code>diag2</code></td><td>W65–W74</td><td>Precede a las causas externas residuales.</td></tr>
+        <tr><td>15</td><th scope="row">Otros accidentes y otras causas externas</th><td><code>diag2</code></td><td>V01–V99, W00–W99, X00–X99 y Y00–Y89</td><td>Residual externa. Se evalúa después de las reglas 13, 14, 16, 17 y 18. Puede incluir W75–W84 y códigos V que no satisfacen el predicado de tránsito.</td></tr>
+        <tr><td>16</td><th scope="row">Lesiones autoinfligidas intencionalmente —suicidio—</th><td><code>diag2</code></td><td>X60–X84 y Y87.0</td><td>Y87.0 es coincidencia exacta con el código normalizado.</td></tr>
+        <tr><td>17</td><th scope="row">Agresiones y homicidios</th><td><code>diag2</code></td><td>X85–X99, Y00–Y09 y Y87.1</td><td>Y87.1 es coincidencia exacta con el código normalizado.</td></tr>
+        <tr><td>18</td><th scope="row">Causas mal definidas o eventos de intención indeterminada</th><td><code>diag1</code> o <code>diag2</code></td><td>R00–R94 y R96–R99 en <code>diag1</code>. Y10–Y34 y Y87.2 en <code>diag2</code>.</td><td>Opera después de las causas específicas anteriores y antes de los residuales. El motor también asigna esta etiqueta si ninguna regla clasifica la defunción pediátrica.</td></tr>
+    </tbody>
+  </table>
+  <p>El orden de evaluación es <code>1–11 → 13 → 14 → 16 → 17 → 18 → 15 → 12</code>. El número de grupo en la tabla conserva el orden de catálogo. Los grupos residuales reciben únicamente los códigos que no coinciden con una regla anterior.</p>
+</section>
+
+<section aria-labelledby="catalogo-detallado-adulto">
+  <h4 id="catalogo-detallado-adulto">Catálogo detallado desde los 18 años</h4>
+  <p>La clasificación adulta mantiene las etiquetas Becker utilizadas por el motor y añade próstata y el resto de los tumores malignos. Primero se comprueba si faltan ambos códigos. Después se evalúan las causas específicas de <code>diag1</code>, con las neoplasias específicas antes del grupo residual de tumores malignos. Tras las reglas de <code>diag1</code> se evalúan suicidio y tránsito en <code>diag2</code>. El último grupo es <code>Otra</code>.</p>
+  <p>El universo oncológico adulto se identifica en <code>diag1</code> con un código normalizado de categoría C00–C97, expresado con tres caracteres o con un carácter alfanumérico adicional. Los códigos D00–D48 quedan fuera de ese total. La suma de las seis localizaciones previas, próstata y otros tumores malignos recupera el total adulto C00–C97. La ampliación sigue el criterio de clasificación y comprobación especificado en <code>Bitacora_Horiuchi_pendientes_RIS_20nov2026.txt</code>, puntos 6–10.</p>
+  <table>
+    <caption>Veinte causas adultas y reglas para asignarlas</caption>
+    <thead>
+      <tr><th scope="col">Causa</th><th scope="col">Campo</th><th scope="col">Códigos CIE-10 o condición</th><th scope="col">Precedencia y excepciones</th></tr>
+    </thead>
+    <tbody>
+        <tr><th scope="row">Enfermedades respiratorias agudas de la vía respiratoria baja, excepto influenza y neumonía</th><td><code>diag1</code></td><td>J20–J22</td><td>Coincidencia por prefijo.</td></tr>
+        <tr><th scope="row">Influenza y neumonía</th><td><code>diag1</code></td><td>J09–J18</td><td>Coincidencia por prefijo.</td></tr>
+        <tr><th scope="row">Neoplasia maligna del estómago</th><td><code>diag1</code></td><td>C16</td><td>Coincidencia por prefijo.</td></tr>
+        <tr><th scope="row">Neoplasia maligna del colon, sigmoide, recto y ano</th><td><code>diag1</code></td><td>C18–C21</td><td>Coincidencia por prefijo.</td></tr>
+        <tr><th scope="row">Neoplasia maligna de la vesícula biliar y de otras partes de las vías biliares</th><td><code>diag1</code></td><td>C23–C24</td><td>Coincidencia por prefijo.</td></tr>
+        <tr><th scope="row">Neoplasia maligna de la tráquea, de los bronquios y del pulmón</th><td><code>diag1</code></td><td>C33–C34</td><td>Coincidencia por prefijo.</td></tr>
+        <tr><th scope="row">Neoplasia maligna de la mama femenina</th><td><code>diag1</code></td><td>C50</td><td>Requiere sexo femenino. C50 en hombres pasa a <strong>Otros tumores malignos</strong>.</td></tr>
+        <tr><th scope="row">Neoplasia maligna del útero</th><td><code>diag1</code></td><td>C53–C55</td><td>Coincidencia por prefijo.</td></tr>
+        <tr><th scope="row">Neoplasia maligna de próstata</th><td><code>diag1</code></td><td>C61</td><td>Categoría adulta específica, evaluada antes del residual de tumores malignos y antes de las causas externas. El motor clasifica según el diagnóstico y audita los registros C61 con sexo femenino.</td></tr>
+        <tr><th scope="row">Otros tumores malignos</th><td><code>diag1</code></td><td>C00–C97</td><td>Resto del rango tras evaluar las neoplasias específicas, incluido C50 en hombres. Se evalúa antes de las causas externas y de <strong>Otra</strong>.</td></tr>
+        <tr><th scope="row">Enfermedades isquémicas del corazón</th><td><code>diag1</code></td><td>I21–I25</td><td>Coincidencia por prefijo. El prefijo I20 queda fuera de esta categoría.</td></tr>
+        <tr><th scope="row">Enfermedades cerebrovasculares</th><td><code>diag1</code></td><td>I6</td><td>El patrón operativo es <code>^I6</code>.</td></tr>
+        <tr><th scope="row">Enfermedades hipertensivas</th><td><code>diag1</code></td><td>I1</td><td>El motor conserva el prefijo histórico <code>^I1</code>. La planilla enumera I10, I11, I12, I13 e I15.</td></tr>
+        <tr><th scope="row">Enfermedades crónicas de las vías respiratorias inferiores</th><td><code>diag1</code></td><td>J40–J47 y J60–J68</td><td>Coincidencia por prefijo.</td></tr>
+        <tr><th scope="row">Cirrosis y otras enfermedades del hígado</th><td><code>diag1</code></td><td>K70–K76</td><td>Coincidencia por prefijo.</td></tr>
+        <tr><th scope="row">Diabetes mellitus</th><td><code>diag1</code></td><td>E10–E14</td><td>Coincidencia por prefijo.</td></tr>
+        <tr><th scope="row">Lesiones autoinfligidas intencionalmente (suicidios)</th><td><code>diag2</code></td><td>X60–X84</td><td>Coincidencia por prefijo. Y87.0 se considera en la clasificación pediátrica.</td></tr>
+        <tr><th scope="row">Accidentes de tránsito</th><td><code>diag2</code></td><td>Códigos V con subcategoría de tres dígitos que acepta <code>es_acc_transito()</code></td><td>Predicado heredado detallado debajo.</td></tr>
+        <tr><th scope="row">Causas mal definidas o eventos de intención indeterminada</th><td><code>diag1</code> y <code>diag2</code></td><td>Ambos campos ausentes después de la normalización.</td><td>Es la primera comprobación adulta. Los rangos pediátricos R00–R94, R96–R99, Y10–Y34 e Y87.2 no activan esta categoría por sí solos en adultos.</td></tr>
+        <tr><th scope="row">Otra</th><td><code>diag1</code> y <code>diag2</code></td><td>Sin coincidencia con una regla anterior.</td><td>Residual adulta. Incluye diagnósticos informados fuera de los patrones anteriores.</td></tr>
+    </tbody>
+  </table>
+  <p>La unión tiene 36 etiquetas distintas. <strong>Accidentes de tránsito</strong> y <strong>Causas mal definidas o eventos de intención indeterminada</strong> se comparten entre ambos catálogos. Cada catálogo aplica sus propias reglas para la segunda. Las etiquetas pediátrica y adulta de suicidio se mantienen separadas en el detalle.</p>
+  <details class="tech">
+    <summary>Predicado heredado para accidentes de tránsito</summary>
+    <p>En ambos catálogos <code>es_acc_transito()</code> recibe <code>diag2</code> normalizado. Exige el formato <code>V</code> seguido de tres dígitos, con las dos primeras cifras entre 01 y 89. El código combina esas dos cifras con la última según la siguiente lista. La regla particular <code>V67</code> tiene prioridad sobre el rango <code>V60–V68</code>. La lista transcribe el predicado del software heredado.</p>
+    <ul>
+      <li><code>V01–V06</code> acepta 1 y 9. <code>V09</code> acepta 2, 3 y 9. <code>V10–V18</code> acepta 0–5 y 9. <code>V19</code> acepta 0–6 y 9.</li>
+      <li><code>V20–V28</code> acepta 0–5 y 9. <code>V29</code> acepta 4–6, 8 y 9.</li>
+      <li><code>V30–V38</code>, <code>V40–V48</code>, <code>V50–V58</code>, <code>V60–V68</code> y <code>V70–V78</code> aceptan 0–7 y 9, salvo <code>V67</code>, que acepta 4–7 y 9.</li>
+      <li><code>V39</code>, <code>V49</code>, <code>V59</code>, <code>V69</code> y <code>V79</code> aceptan 0–6, 8 y 9.</li>
+      <li><code>V80–V81</code> y <code>V87–V88</code> aceptan 0–9. <code>V82</code> acepta 1–9. <code>V83–V86</code> acepta 0–4. <code>V89</code> acepta 2, 3 y 9.</li>
+    </ul>
+  </details>
+</section>
+<figure class="source-code"><figcaption><code>horiuchi_seguimiento_mensual_2019.R</code> · líneas 863–870. Primero se identifican los sitios específicos del catálogo adulto. El último criterio captura los tumores malignos restantes.</figcaption><pre><code class="language-r">    maligno &amp; grepl(cancer_estomago, diag1),
+    maligno &amp; grepl(cancer_colorrectal, diag1),
+    maligno &amp; grepl(cancer_vesicula, diag1),
+    maligno &amp; grepl(cancer_pulmon, diag1),
+    maligno &amp; grepl(cancer_mama, diag1) &amp; sexo %in% &quot;Mujer&quot;,
+    maligno &amp; grepl(cancer_utero, diag1),
+    maligno &amp; grepl(&quot;^C61&quot;, diag1),
+    maligno,</code></pre></figure>
+<h4 id="mensual-macrocausas">Macrocausas CIE-10 comunes a todas las edades</h4>
+<p>La descomposición por educación agrupaba causas en capítulos amplios de la CIE-10, incluidos circulatorio, respiratorio, digestivo y neoplasias. La versión mensual de ingreso recupera ese nivel de agregación. Aquí se divide el capítulo de neoplasias para publicar por separado el total de tumores malignos (C00–C97) y las otras neoplasias (D00–D48). La versión archivada de las salidas de educación rotula su grupo como «Tumores [Neoplasias]». Para cotejar los totales de cáncer entre ingreso y educación, hay que confirmar los códigos incluidos en ese grupo de educación.</p>
+<p><strong>Cáncer</strong> abarca todos los tumores malignos identificados en el diagnóstico principal, incluidos los de próstata, los sitios restantes, los casos pediátricos y los tumores de mama registrados en hombres. Un código maligno presente exclusivamente en el diagnóstico secundario queda fuera de este total. <strong>Cardiovascular</strong> abarca todos los I00–I99 e incluye causas como embolia pulmonar (I26), que queda en «Otra» en el detalle adulto. Respiratorio (J) y Digestivo (K) abarcan sus capítulos correspondientes. Por ejemplo, una defunción adulta por insuficiencia renal (N18) contribuye a «Otra» en el detalle y a «Genitourinario» en el agregado.</p>
+<table>
+<caption>Veintitrés macrocausas y sus códigos CIE-10</caption>
+<thead><tr><th scope="col">Macrocausa</th><th scope="col">Códigos o regla de asignación</th></tr></thead>
+<tbody>
+<tr><th scope="row">Cáncer (tumores malignos)</th><td>C00–C97</td></tr>
+<tr><th scope="row">Otras neoplasias</th><td>D00–D48</td></tr>
+<tr><th scope="row">Cardiovascular</th><td>I00–I99</td></tr>
+<tr><th scope="row">Respiratorio</th><td>J</td></tr>
+<tr><th scope="row">Digestivo</th><td>K</td></tr>
+<tr><th scope="row">Endocrino-metabólico</th><td>E</td></tr>
+<tr><th scope="row">Causas externas</th><td>V01–Y98</td></tr>
+<tr><th scope="row">Infecciosas y parasitarias</th><td>A–B</td></tr>
+<tr><th scope="row">Sistema nervioso</th><td>G</td></tr>
+<tr><th scope="row">Genitourinario</th><td>N</td></tr>
+<tr><th scope="row">Trastornos mentales</th><td>F</td></tr>
+<tr><th scope="row">Piel y tejido subcutáneo</th><td>L</td></tr>
+<tr><th scope="row">Osteomuscular</th><td>M</td></tr>
+<tr><th scope="row">Malformaciones congénitas</th><td>Q</td></tr>
+<tr><th scope="row">Perinatal</th><td>P</td></tr>
+<tr><th scope="row">Embarazo, parto y puerperio</th><td>O</td></tr>
+<tr><th scope="row">Sangre e inmunidad</th><td>D50–D89</td></tr>
+<tr><th scope="row">Síntomas y signos</th><td>R</td></tr>
+<tr><th scope="row">Ojo y anexos</th><td>H00–H59</td></tr>
+<tr><th scope="row">Oído</th><td>H60–H95</td></tr>
+<tr><th scope="row">Lesiones sin código externo</th><td>S–T sin código externo</td></tr>
+<tr><th scope="row">Códigos especiales y otros capítulos</th><td>U, Z y demás códigos válidos sin grupo asignado</td></tr>
+<tr><th scope="row">Sin causa clasificable</th><td>Diagnóstico principal ausente o con formato inválido, sin código externo utilizable</td></tr>
+</tbody>
+</table>
+<p>El motor toma el diagnóstico principal normalizado. Si falta, tiene formato incompatible o comienza por R, S o T, puede usar el diagnóstico secundario cuando contiene un código válido de causa externa (V01–Y98). En ausencia de ese código externo, el diagnóstico principal R queda en «Síntomas y signos» y S/T en «Lesiones sin código externo». El grupo «Sin causa clasificable» recibe los registros sin diagnóstico utilizable. El control de formato admite tres caracteres tras la normalización y un cuarto carácter alfanumérico opcional. La validación comprende formato y rango operativo del catálogo.</p>
+<p>En el resultado detallado adulto, C61 se asigna a próstata según el código del diagnóstico, con independencia del sexo consignado. La auditoría cuenta discordancias entre el código y el sexo registrado. Un C50 con sexo registrado Hombre se suma a «Otros tumores malignos». Los casos de malignidad en el diagnóstico principal con un código externo secundario se incluyen en cáncer y se cuentan por separado en el control de discordancias.</p>
+<figure class="source-code"><figcaption><code>horiuchi_seguimiento_mensual_2019.R</code> · líneas 838–852. Selección del diagnóstico para asignar la macrocausa. El orden de las expresiones regulares queda definido en catalogo_macrocausas.</figcaption><pre><code class="language-r">clasificar_macrocausa &lt;- function(diag1, diag2) {
+  principal &lt;- normalizar_cie10(diag1)
+  secundario &lt;- normalizar_cie10(diag2)
+  principal[!codigo_cie10_formateado(principal)] &lt;- NA_character_
+
+  # Una lesión o un registro inespecífico puede venir con el código externo en diag2.
+  usar_secundario &lt;- (is.na(principal) | detecta_cie10(principal, &quot;^[RST]&quot;)) &amp;
+    codigo_cie10_externo(secundario)
+  principal[usar_secundario] &lt;- secundario[usar_secundario]
+
+  condiciones &lt;- lapply(catalogo_macrocausas$patron, function(patron) {
+    if (is.na(patron)) rep(TRUE, length(principal)) else detecta_cie10(principal, patron)
+  })
+  primera_regla(condiciones, as.list(catalogo_macrocausas$macrocausa))
+}</code></pre></figure>
+<p class="source">La lista de referencia proviene de la adaptación DEIS 2025 de Becker <cite>Causas para descomposición EV</cite> y el agrupamiento de la comparación con educación del resumen <cite>resumen_descomp_quintile261125.csv</cite>. La CIE-10 de la OMS identifica el código de <a href="https://icd.who.int/browse10/2019/en/GetConcept?ConceptId=C61">tumor maligno de próstata (C61)</a>.</p>
+<h4 id="mensual-agregacion-causas">Contribuciones por edad a partir de una descomposición conjunta</h4>
+<p>Cada peso de defunción aporta a una celda del cruce edad × causa detallada × macrocausa. Las celdas comparten la exposición en persona-años del mismo sexo, método, decil y edad. El motor divide el peso por esa exposición para obtener la fuerza de mortalidad de la celda y contrasta su suma con la mortalidad total de la edad. Una categoría residual como «Otra» puede reunir varias macrocausas, por lo que el cruce preserva la información del diagnóstico antes de agregar.</p>
+<p>Para cada sexo y método de ingreso se aplica Horiuchi una sola vez sobre las fuerzas de D1 y D10 en la grilla conjunta, usando el mismo cierre en todo el camino. Se suman sus contribuciones por etiqueta detallada o por macrocausa. Ambas lecturas reproducen el mismo aporte a cada edad y cierran sobre la brecha total en años, salvo el residuo numérico de integración. Son vistas de los mismos aportes, por lo que sumar las dos clasificaciones duplicaría la estimación. Próstata ya está incluida en el total de cáncer.</p>
+<figure class="source-code"><figcaption><code>horiuchi_seguimiento_mensual_2019.R</code> · líneas 1313–1321. Una descomposición sobre el cruce de las clasificaciones. Ambas tablas de contribuciones se obtienen sumando las mismas celdas.</figcaption><pre><code class="language-r">      ajuste &lt;- descomponer_horiuchi_mu(fuerzas[[1]], fuerzas[[2]], N = N, cierre_terminal = cierre)
+      stopifnot(abs(ajuste$funcional_grupo_1 - ex0[[&quot;1&quot;]]) &lt; 1e-8,
+                abs(ajuste$funcional_grupo_2 - ex0[[&quot;10&quot;]]) &lt; 1e-8)
+      grilla$contribucion_anios &lt;- ajuste$contribuciones
+      grilla$contribucion_D1_menos_D10 &lt;- -ajuste$contribuciones
+      detalle &lt;- agrupar_contribuciones_por_edad(grilla, &quot;causa&quot;, mortalidad$causas)
+      macroc &lt;- agrupar_contribuciones_por_edad(grilla, &quot;macrocausa&quot;, mortalidad$macrocausas)
+      por_edad_detalle &lt;- aggregate(contribucion_anios ~ edad, data = detalle, FUN = sum)
+      por_edad_macro &lt;- aggregate(contribucion_anios ~ edad, data = macroc, FUN = sum)</code></pre></figure>
+<p>La salida por edad conserva cada año desde 0 y representa la edad 100 como 100+ en la especificación principal. La salida por tramos agrupa 0, 1–4, 5–17, 18–39, 40–64, 65–79 y 80+ para ese cierre. En la sensibilidad truncada el último tramo es 80–100. La salida por macrocausa agrega todos los tramos.</p>
+
 <h3 id="mensual-tasas">Tasas, probabilidades y descomposición</h3>
 <p>Para cada sexo, método de ingreso, decil y edad alcanzada, <var>E</var><sub>x</sub> es la suma de persona-años y <var>D</var><sub>x</sub> la suma de pesos de defunción. Se estima <var>m</var><sub>x</sub> = <var>D</var><sub>x</sub>/<var>E</var><sub>x</sub>, y para cada causa <var>c</var>, <var>m</var><sub>x,c</sub> = <var>D</var><sub>x,c</sub>/<var>E</var><sub>x</sub>. Todas las causas de una celda comparten el mismo denominador. Con fuerza constante dentro del año de edad, <var>q</var><sub>x</sub> = 1 − exp(−<var>m</var><sub>x</sub>) es la probabilidad anual modelada. Con riesgos competitivos constantes, la probabilidad anual por causa es <var>q</var><sub>x,c</sub> = <var>q</var><sub>x</sub>·<var>D</var><sub>x,c</sub>/<var>D</var><sub>x</sub> si hay muertes en la celda, y cero si no las hay. El estimador de edad cero combina la exposición remanente de nacidos en 2018 con la de nacidos en 2019 durante el calendario. Por tanto, la probabilidad anual modelada de edad cero no corresponde directamente a la proporción de la cohorte de nacidos en 2019 que falleció antes del primer cumpleaños.</p>
-<figure class="source-code"><figcaption><code>horiuchi_seguimiento_mensual_2019.R</code> · líneas 1087–1092. Tasas de período y probabilidades anuales bajo fuerza constante.</figcaption><pre><code class="language-r">    total$mx &lt;- total$Dx / total$Ex
-    total$qx_anual_modelado &lt;- -expm1(-total$mx)
-    causal$mxc &lt;- causal$Dxc / causal$Ex
-    # Probabilidad anual por causa bajo fuerzas constantes y riesgos competitivos.
-    fraccion &lt;- ifelse(causal$Dx &gt; 0, causal$Dxc / causal$Dx, 0)
-    causal$qxc_anual_modelado &lt;- fraccion * -expm1(-causal$Dx / causal$Ex)</code></pre></figure>
+<figure class="source-code"><figcaption><code>horiuchi_seguimiento_mensual_2019.R</code> · líneas 1015–1018. Tasas de período y probabilidades anuales bajo fuerza constante. La misma función procesa causas detalladas y macrocausas.</figcaption><pre><code class="language-r">calcular_tasas_causa &lt;- function(tasas, cierre) {
+  tasas$mxc &lt;- tasas$Dxc / tasas$Ex
+  fraccion &lt;- ifelse(tasas$Dx &gt; 0, tasas$Dxc / tasas$Dx, 0)
+  tasas$qxc_anual_modelado &lt;- fraccion * -expm1(-tasas$Dx / tasas$Ex)</code></pre></figure>
 <p>Horiuchi utiliza las fuerzas por edad y causa, y calcula los extremos con el mismo funcional y cierre que usa a lo largo del camino de descomposición. Sus contribuciones suman la brecha <var>e</var>(D10) − <var>e</var>(D1), dentro de la tolerancia numérica declarada. La identidad se verifica por sexo y método. Como el código histórico exporta D1 − D10, la comparación requiere invertir el signo de la brecha histórica y el de todas sus contribuciones.</p>
 
 <h3 id="mensual-cierre">Intervalo abierto 100+ y sensibilidad hasta los 101 años</h3>
@@ -193,7 +351,7 @@ footer{padding:1.25rem max(1rem,4vw);border-top:1px solid var(--line);color:var(
 <h3 id="mensual-verificacion">Verificar y comparar con el análisis histórico</h3>
 <ul>
 <li>Registrar la variante de hogares, versión del panel y defunciones, cobertura de fechas, regla de cumpleaños, catálogo de causas, tipo de cierre, pasos de Horiuchi y versión del código. Conservar una carpeta de resultados por corrida.</li>
-<li>Comprobar que las fracciones de tiempo de cada persona suman su seguimiento de 2019, antes de aplicar el dominio o la disponibilidad de decil, y que los pesos de defunción suman uno por muerte enlazada de 2019. Separar en el balance el tiempo y los pesos que queden fuera por decil faltante, por truncamiento o por registros no conciliados. Comprobar por celda que la suma de las muertes por causa coincide con las muertes totales y que las contribuciones de Horiuchi reproducen la brecha.</li>
+<li>Comprobar que las fracciones de tiempo de cada persona suman su seguimiento de 2019, antes de aplicar el dominio o la disponibilidad de decil, y que los pesos de defunción suman uno por muerte enlazada de 2019. Separar en el balance el tiempo y los pesos que queden fuera por decil faltante, por truncamiento o por registros no conciliados. Comprobar por celda que las causas detalladas y las macrocausas suman las mismas muertes totales. Las contribuciones en ambos niveles deben cerrar a cada edad y reproducir la brecha de Horiuchi entre deciles.</li>
 <li>Conservar del análisis histórico los paneles de ingreso verificados, las tablas y contribuciones publicadas, las reglas de enlace reutilizables y los controles de cobertura como referencia. Las bases que sólo tienen edad al cierre de 2018 y los conteos agregados de edad fija no identifican las edades alcanzadas ni el tiempo antes y después del cumpleaños.</li>
 <li>Si se compara con la estimación histórica, usar un universo común, armonizar el catálogo de causas y el signo, y cuantificar por separado los efectos de usar persona-tiempo, reasignar edad y decil en los cumpleaños, y cambiar el cierre de la tabla. Presentar el resultado mensual de 2019 como una tabla de período. La probabilidad acumulada observada en una cohorte requiere un diseño y seguimiento distintos.</li>
 </ul>
@@ -210,9 +368,12 @@ Rscript --vanilla ejecutar_horiuchi_mensual_2019.R --hogar=laxo</code></pre></fi
 <tbody>
 <tr><td><code>mortalidad_1_4/</code> y <code>mortalidad_edad0/</code></td><td>Parquet individuales y CSV de las etapas infantiles.</td><td>Los Parquet aportan el vínculo y los deciles parentales. Los CSV reproducen los cálculos autónomos del método anterior.</td></tr>
 <tr><td><code>preparacion/</code></td><td><code>poblacion_mensual_armonizada.parquet</code> y <code>auditoria_poblacion_mensual.csv</code>.</td><td>Una fila por persona, fecha mensual y ambas definiciones de decil según corresponda. El CSV informa cobertura y exclusiones.</td></tr>
-<tr><td><code>horiuchi/</code></td><td><code>mortalidad_total.csv</code> y <code>mortalidad_por_causa.csv</code>.</td><td>Exposición en persona-años, pesos de defunción, tasas y probabilidades anuales modeladas. El catálogo tiene 34 etiquetas distintas, con clasificaciones separadas a edades menores de 18 y desde 18.</td></tr>
+<tr><td><code>horiuchi/</code></td><td><code>mortalidad_total.csv</code> y <code>mortalidad_por_causa.csv</code>.</td><td>Exposición en persona-años, pesos de defunción, tasas y probabilidades anuales modeladas. La clasificación detallada tiene 36 etiquetas distintas, con reglas propias antes de los 18 años y desde esa edad.</td></tr>
+<tr><td><code>horiuchi/</code></td><td><code>mortalidad_por_macrocausa.csv</code></td><td>Tasas, defunciones ponderadas, exposición y probabilidades para las 23 macrocausas por sexo, método, decil y edad.</td></tr>
 <tr><td><code>horiuchi/</code></td><td><code>tablas_vida.csv</code>, <code>resumen_esperanza_vida.csv</code>, <code>brechas.csv</code>.</td><td>Esperanza de vida en el intervalo abierto o esperanza temporal si se eligió truncar. La variante mensual entrega estimaciones puntuales. La simulación de intervalos corresponde a la especificación histórica.</td></tr>
 <tr><td><code>horiuchi/</code></td><td><code>horiuchi_edad_causa.csv</code>, <code>horiuchi_grupos_edad.csv</code> y <code>horiuchi_por_causa.csv</code>.</td><td>Las columnas <code>contribucion_anios</code> y <code>brecha_D10_D1</code> siguen D10 menos D1. Para cotejar las salidas históricas, use las columnas de signo inverso cuando corresponda.</td></tr>
+<tr><td><code>horiuchi/</code></td><td><code>horiuchi_edad_macrocausa.csv</code>, <code>horiuchi_tramo_macrocausa.csv</code> y <code>horiuchi_por_macrocausa.csv</code>.</td><td>Aportes por edad cumplida o grupo de edad y aportes acumulados por macrocausa. Los totales por edad se cotejan con los de la clasificación detallada.</td></tr>
+<tr><td><code>horiuchi/</code></td><td><code>auditoria_causas.csv</code></td><td>Conteos de defunciones enlazadas con C61 en registros Mujer, C50 en registros Hombre, tumor maligno principal con código externo secundario o formato principal incompatible. Los indicadores pueden coincidir en una misma defunción y se calculan antes de aplicar decil, edad o cierre.</td></tr>
 <tr><td><code>horiuchi/</code></td><td><code>auditoria.csv</code>, <code>auditoria_edad_sexo.csv</code> y <code>cobertura_tablas.csv</code>.</td><td>Compruebe conservación de persona-tiempo y muertes. La auditoría detalla los pesos sin decil o fuera del corte. Para D1 y D10, una edad sin exposición bloquea la descomposición. Con cierre abierto también se requieren muertes en 100+ para esos estratos.</td></tr>
 <tr><td>Raíz de la corrida</td><td><code>logs/</code>, <code>manifest.csv</code>, <code>configuracion_interna.rds</code> y marca de ejecución.</td><td>La carpeta <code>ejecuciones_mensuales/&lt;hogar&gt;/ejecucion_…</code> registra configuración, etapas, estado y productos.</td></tr>
 </tbody>
@@ -750,10 +911,10 @@ valor_Lx &lt;- lx * insumos$nx * factor_intervalo</code></pre>
 <li id="ref-demodecomp"><a href="https://cran.r-universe.dev/DemoDecomp/doc/manual.html">DemoDecomp, manual de referencia</a>. Documentación de la función <code>horiuchi()</code> y sus parámetros.</li>
 </ol>
 <p>Las referencias epidemiológicas sustentan las definiciones generales. Las reglas históricas se contrastaron contra los seis scripts históricos incluidos en el <cite>Scripts_Horiuchi_RIS_2019.zip</cite>, versión disponible al 24 de noviembre de 2026. Los scripts históricos se conservaron sin cambios y el nuevo maestro es el punto de entrada para la estimación mensual. Los fragmentos citan nombres originales y números de línea de esa versión. Esta documentación describe el código y sus resultados esperados. La verificación de resultados numéricos con las bases institucionales queda fuera de este manual.</p>
-<p class="source">Huella SHA-256 del ZIP mensual: <code>9311CC01B0E6760DF5CA103FCBFF1B0B788A709114D4E61BD5B7805A880E4962</code>.</p>
+<p class="source">Huella SHA-256 del ZIP mensual: <code>B9621C403476630C82F71E8CAC17FC2D454D41A2276D80C994F1AC46A4D61A05</code>.</p>
 </section>
 </main>
 </div>
-<footer>RIS Investigación · Documentación del flujo de mortalidad 2019 · 24 de noviembre de 2026</footer>
+<footer>RIS Investigación · Documentación del flujo de mortalidad 2019 · 11 de diciembre de 2026</footer>
 </body>
 </html>
