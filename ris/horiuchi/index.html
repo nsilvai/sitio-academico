@@ -157,7 +157,7 @@ footer{padding:1.25rem max(1rem,4vw);border-top:1px solid var(--line);color:var(
 </tbody>
 </table>
 <p>Los pesos del mismo mes corresponden a días desconocidos modelados como uniformes e independientes, con el orden de nacimiento y muerte conocido en los nacimientos del mismo mes. Cuando cumpleaños y muerte caen en el mismo mes de un año posterior al nacimiento, el tiempo esperado hasta el primero de ambos eventos es 1/3 de mes y el tiempo esperado después del cumpleaños si precede a la muerte, ponderado sobre ambos órdenes posibles, es 1/6 de mes. Es una aproximación mensual. Si se dispone del día, puede asignarse el orden y el tiempo exactos.</p>
-<figure class="source-code"><figcaption><code>horiuchi_seguimiento_mensual_2019.R</code> · líneas 940–949. Distribución de la exposición por mes de cumpleaños o nacimiento y salida por muerte.</figcaption><pre><code class="language-r">  salida &lt;- ifelse(muerte, d + 0.5, 12)
+<figure class="source-code"><figcaption><code>horiuchi_seguimiento_mensual_2019.R</code> · líneas 935–944. Distribución de la exposición por mes de cumpleaños o nacimiento y salida por muerte.</figcaption><pre><code class="language-r">  salida &lt;- ifelse(muerte, d + 0.5, 12)
   meses_anterior &lt;- pmin(mes_cumple + 0.5, salida)
   meses_nueva &lt;- pmax(0, salida - mes_cumple - 0.5)
   # Aniversario y muerte sin dia: E[min(U,V)] = 1/3;
@@ -170,140 +170,163 @@ footer{padding:1.25rem max(1rem,4vw);border-top:1px solid var(--line);color:var(
 
 <h3 id="mensual-reglas-edad">Decil parental, decil administrativo y clasificación de causa</h3>
 <p>Cada tramo de seguimiento usa sus propias edad y clasificación. Antes de cumplir cinco años, se aplica el decil parental de acuerdo con la regla del proyecto. Se prioriza al padre identificado de forma única y se usa la madre identificada de forma única cuando no se identifica padre. Desde el quinto cumpleaños se usa el decil administrativo asignado a la propia persona en el panel estricto o laxo de esa corrida. Un cumpleaños de cinco años puede cambiar tanto la edad como el decil. Por ejemplo, ante defunción en el mismo mes, el peso 0,5 anterior se asigna con el decil parental y el peso 0,5 posterior con el decil administrativo, si ambos se conocen. Si uno de los deciles falta, ese tramo queda sin clasificación para el método y debe figurar en la auditoría de cobertura.</p>
-<p>Las muertes hasta los 17 años se clasifican con la taxonomía pediátrica. Desde los 18 años se aplica la taxonomía adulta. Si un evento se divide entre los 17 y los 18 años, cada parte se clasifica con las reglas de su edad. El numerador conserva una muerte en total antes de exclusiones de cobertura o del truncamiento. Para comparar contribuciones por causa entre variantes hay que cotejar la misma definición de causa, incluidas las categorías residuales.</p>
-<figure class="source-code"><figcaption><code>horiuchi_seguimiento_mensual_2019.R</code> · líneas 1138–1142. Selección de decil y dominio para cada edad alcanzada.</figcaption><pre><code class="language-r">      edad &lt;- periodo$edad
+<p>Las causas naturales usan el catálogo pediátrico hasta los 17 años y el adulto desde los 18 años. Si una defunción se divide entre ambos tramos, cada parte sigue las reglas de su edad. Las seis causas externas conservan la misma asignación en los dos tramos. El numerador conserva una muerte en total antes de exclusiones de cobertura o del truncamiento. Para comparar contribuciones por causa entre variantes hay que cotejar la misma definición de causa, incluidas las categorías residuales.</p>
+<figure class="source-code"><figcaption><code>horiuchi_seguimiento_mensual_2019.R</code> · líneas 1133–1137. Selección de decil y dominio para cada edad alcanzada.</figcaption><pre><code class="language-r">      edad &lt;- periodo$edad
       decil &lt;- deciles_por_edad_alcanzada(administrativo, parental, edad)
       if (cierre == &quot;abierto_100_mas&quot;) edad &lt;- pmin(edad, 100L)
       en_dominio &lt;- edad %in% EDADES_QX_0_100
       incluido &lt;- en_dominio &amp; !is.na(decil) &amp; periodo$meses &gt; 0</code></pre></figure>
 
 
-<h3 id="mensual-catalogo-causas">Causas de muerte según edad y macrocausas comparables</h3>
-<p>La clasificación detallada distingue <strong>18 causas de 0 a 17 años</strong> y <strong>23 causas a partir de los 18 años</strong>. Dos etiquetas coinciden entre ambos catálogos, por lo que el CSV contiene 39 etiquetas distintas. Las <strong>23 macrocausas</strong> se definen con la misma regla a todas las edades. En 100+, los códigos de causa siguen la clasificación adulta.</p>
+<h3 id="mensual-catalogo-causas">Causas detalladas por edad y macrocausas comunes</h3>
+<p>El catálogo distingue <strong>24 causas entre 0 y 17 años</strong> y <strong>26 a partir de los 18 años</strong>. La unión tiene 37 etiquetas detalladas al contar una sola vez las trece compartidas. Las seis causas externas usan las mismas reglas a todas las edades. Las 23 macrocausas se asignan con una regla común independiente de la edad.</p>
 <ul>
-<li><a href="#catalogo-detallado-pediatrico">Catálogo pediátrico de 0 a 17 años</a></li>
-<li><a href="#catalogo-detallado-adulto">Catálogo adulto de los 18 años en adelante</a></li>
-<li><a href="#mensual-macrocausas">Grupos amplios por CIE-10 a todas las edades</a></li>
-<li><a href="#mensual-agregacion-causas">Cómo se calculan los aportes por edad y macrocausa</a></li>
+  <li><a href="#catalogo-detallado-pediatrico">Causas a edades 0–17</a></li>
+  <li><a href="#catalogo-detallado-adulto">Causas desde los 18 años</a></li>
+  <li><a href="#catalogo-externas-comunes">Seis causas externas comunes</a></li>
+  <li><a href="#mensual-residuales-adultas">Ejemplos de grupos residuales por edad</a></li>
+  <li><a href="#mensual-macrocausas">Macrocausas CIE-10 comunes</a></li>
+  <li><a href="#mensual-agregacion-causas">Cálculo de las contribuciones por edad y macrocausa</a></li>
 </ul>
+<p>La edad cumplida del tramo define el catálogo aplicable. Si el cumpleaños 18 y la defunción ocurren en el mismo mes, el motor asigna un peso de 0,5 a cada edad. La causa detallada de una enfermedad puede cambiar entre los dos tramos. Las seis causas externas mantienen la misma etiqueta. Las defunciones del grupo abierto 100+ usan la rama adulta.</p>
+<p>El motor normaliza ambos diagnósticos a mayúsculas y elimina puntos y espacios. El formato admite tres caracteres y un cuarto carácter alfanumérico opcional. La asignación parte de <code>diag1</code>. Si este campo está ausente, su formato es incompatible o comienza con R, S o T, el motor usa <code>diag2</code> cuando contiene un código de causa externa dentro de V01–Y98. Un <code>diag1</code> externo utilizable conserva prioridad sobre el diagnóstico secundario. Las tablas se refieren a ese diagnóstico seleccionado.</p>
+
 <section aria-labelledby="catalogo-detallado-pediatrico">
-  <h4 id="catalogo-detallado-pediatrico">Catálogo detallado a edades 0–17</h4>
-  <p>El motor elige el catálogo según la edad cumplida en el tramo al que atribuye la defunción. Si muerte y cumpleaños 18 caen en el mismo mes, puede asignar media defunción a los 17 y media a los 18, con la clasificación que corresponde a cada edad.</p>
-  <p>Las reglas usan los códigos CIE-10 del campo indicado, después de pasarlos a mayúsculas y retirar los puntos y espacios. Los rangos pediátricos se comparan con el código completo, de tres caracteres o con un carácter alfanumérico adicional cuando el patrón lo admite. Los códigos con un cuarto carácter explícito, como <code>Y87.0</code>, se comparan de forma exacta. La primera regla que coincide determina el grupo.</p>
+  <h4 id="catalogo-detallado-pediatrico">Detalle pediátrico de 0 a 17 años</h4>
+  <p>El catálogo conserva el detalle perinatal, de malformaciones, de cáncer pediátrico, de infecciones y de enfermedades respiratorias y neurológicas. En las neoplasias se evalúan primero las categorías pediátricas específicas. En el capítulo cardiovascular, las isquémicas, cerebrovasculares e hipertensivas preceden al grupo restante.</p>
   <table>
-    <caption>Dieciocho causas pediátricas y reglas para asignarlas</caption>
-    <thead>
-      <tr><th scope="col">Grupo</th><th scope="col">Causa</th><th scope="col">Campo</th><th scope="col">Códigos CIE-10</th><th scope="col">Precedencia y excepciones</th></tr>
-    </thead>
+    <caption>Causas naturales y mal definidas a edades 0–17</caption>
+    <thead><tr><th scope="col">Causa detallada</th><th scope="col">CIE-10 o condición</th><th scope="col">Asignación</th></tr></thead>
     <tbody>
-        <tr><td>1</td><th scope="row">Afecciones originadas en el período perinatal</th><td><code>diag1</code></td><td>P00–P96</td><td>Entre los primeros grupos específicos.</td></tr>
-        <tr><td>2</td><th scope="row">Síndrome de muerte súbita del lactante</th><td><code>diag1</code></td><td>R95</td><td>Se evalúa antes de causas mal definidas.</td></tr>
-        <tr><td>3</td><th scope="row">Malformaciones congénitas del corazón y sistema circulatorio</th><td><code>diag1</code></td><td>Q20–Q28</td><td>Q29 se asigna a Otras causas naturales.</td></tr>
-        <tr><td>4</td><th scope="row">Otras malformaciones congénitas y anomalías cromosómicas</th><td><code>diag1</code></td><td>Q00–Q19 y Q30–Q99</td><td>Q29 queda fuera de este rango.</td></tr>
-        <tr><td>5</td><th scope="row">Leucemias</th><td><code>diag1</code></td><td>C91–C95</td><td>Precede a Otras neoplasias.</td></tr>
-        <tr><td>6</td><th scope="row">Tumores del sistema nervioso central</th><td><code>diag1</code></td><td>C70–C72, D32–D33 y D42–D43</td><td>Precede a Otras neoplasias.</td></tr>
-        <tr><td>7</td><th scope="row">Linfomas</th><td><code>diag1</code></td><td>C81–C86 y C96</td><td>Precede a Otras neoplasias.</td></tr>
-        <tr><td>8</td><th scope="row">Otras neoplasias</th><td><code>diag1</code></td><td>C00–C97 y D00–D48</td><td>Quedan los códigos que superan las reglas 5–7 sin coincidencia. C61 queda aquí y pertenece al macrogrupo cáncer.</td></tr>
-        <tr><td>9</td><th scope="row">Enfermedades infecciosas y parasitarias</th><td><code>diag1</code></td><td>A00–A99, B00–B99, G00–G04, U07.1, U07.2, U09.9 y U10.9</td><td>Los cuatro códigos U indicados se comparan de forma exacta una vez normalizados.</td></tr>
-        <tr><td>10</td><th scope="row">Enfermedades respiratorias</th><td><code>diag1</code></td><td>J00–J99</td><td>Ver la regla adulta para las subdivisiones de J.</td></tr>
-        <tr><td>11</td><th scope="row">Enfermedades del sistema nervioso</th><td><code>diag1</code></td><td>G05–G99</td><td>G00–G04 entran por la regla 9.</td></tr>
-        <tr><td>12</td><th scope="row">Otras causas naturales</th><td><code>diag1</code></td><td>A00–Q99 y U00–U99</td><td>Residual natural. Se evalúa al final, luego de la causa externa residual.</td></tr>
-        <tr><td>13</td><th scope="row">Accidentes de tránsito</th><td><code>diag2</code></td><td>Códigos V con subcategoría de tres dígitos que acepta <code>es_acc_transito()</code></td><td>Predicado heredado detallado debajo.</td></tr>
-        <tr><td>14</td><th scope="row">Ahogamiento accidental</th><td><code>diag2</code></td><td>W65–W74</td><td>Precede a las causas externas residuales.</td></tr>
-        <tr><td>15</td><th scope="row">Otros accidentes y otras causas externas</th><td><code>diag2</code></td><td>V01–V99, W00–W99, X00–X99 y Y00–Y89</td><td>Residual externa. Se evalúa después de las reglas 13, 14, 16, 17 y 18. Puede incluir W75–W84 y códigos V que no satisfacen el predicado de tránsito.</td></tr>
-        <tr><td>16</td><th scope="row">Lesiones autoinfligidas intencionalmente —suicidio—</th><td><code>diag2</code></td><td>X60–X84 y Y87.0</td><td>Y87.0 es coincidencia exacta con el código normalizado.</td></tr>
-        <tr><td>17</td><th scope="row">Agresiones y homicidios</th><td><code>diag2</code></td><td>X85–X99, Y00–Y09 y Y87.1</td><td>Y87.1 es coincidencia exacta con el código normalizado.</td></tr>
-        <tr><td>18</td><th scope="row">Causas mal definidas o eventos de intención indeterminada</th><td><code>diag1</code> o <code>diag2</code></td><td>R00–R94 y R96–R99 en <code>diag1</code>. Y10–Y34 y Y87.2 en <code>diag2</code>.</td><td>Opera después de las causas específicas anteriores y antes de los residuales. El motor también asigna esta etiqueta si ninguna regla clasifica la defunción pediátrica.</td></tr>
+      <tr><th scope="row">Afecciones originadas en el período perinatal</th><td>P00–P96</td><td></td></tr>
+      <tr><th scope="row">Síndrome de muerte súbita del lactante</th><td>R95</td><td></td></tr>
+      <tr><th scope="row">Malformaciones congénitas del corazón y sistema circulatorio</th><td>Q20–Q28</td><td>Q29 se clasifica en «Otras causas naturales».</td></tr>
+      <tr><th scope="row">Otras malformaciones congénitas y anomalías cromosómicas</th><td>Q00–Q19 y Q30–Q99</td><td></td></tr>
+      <tr><th scope="row">Leucemias</th><td>C91–C95</td><td>Integra la macrocausa cáncer.</td></tr>
+      <tr><th scope="row">Tumores del sistema nervioso central</th><td>C70–C72, D32–D33 y D42–D43</td><td>Los códigos C aportan a cáncer. Los códigos D aportan a otras neoplasias en el agregado.</td></tr>
+      <tr><th scope="row">Linfomas</th><td>C81–C86 y C96</td><td>Integra la macrocausa cáncer.</td></tr>
+      <tr><th scope="row">Otros tumores malignos</th><td>Resto de C00–C97</td><td>Considera los diagnósticos que quedan después de leucemias, tumores del sistema nervioso central y linfomas. Incluye C61 en este tramo de edad.</td></tr>
+      <tr><th scope="row">Otras neoplasias</th><td>Resto de D00–D48</td><td>Excluye los códigos D agrupados en tumores del sistema nervioso central.</td></tr>
+      <tr><th scope="row">Enfermedades infecciosas y parasitarias</th><td>A00–A99, B00–B99, G00–G04, U07.1, U07.2, U09.9 y U10.9</td><td>Los cuatro códigos U se comparan de forma exacta una vez normalizados.</td></tr>
+      <tr><th scope="row">Enfermedades respiratorias</th><td>J00–J99</td><td>El catálogo adulto distingue las subdivisiones indicadas más abajo.</td></tr>
+      <tr><th scope="row">Enfermedades del sistema nervioso</th><td>G05–G99</td><td>G00–G04 se clasifican como enfermedades infecciosas y parasitarias.</td></tr>
+      <tr><th scope="row">Enfermedades isquémicas del corazón</th><td>I20–I25</td><td>Incluye I20, de acuerdo con la lista oficial del DEIS.</td></tr>
+      <tr><th scope="row">Enfermedades cerebrovasculares</th><td>I60–I69</td><td></td></tr>
+      <tr><th scope="row">Enfermedades hipertensivas</th><td>I10–I19</td><td>Conserva el rango operativo del prefijo histórico I1.</td></tr>
+      <tr><th scope="row">Otras enfermedades cardiovasculares</th><td>Resto de I00–I99</td><td>Incluye I26 una vez aplicadas las tres reglas cardiovasculares específicas.</td></tr>
+      <tr><th scope="row">Causas mal definidas</th><td>R00–R94 y R96–R99, además de defunciones que el catálogo pediátrico deja sin grupo</td><td>Los códigos R entran aquí cuando falta un código externo efectivo. R95 conserva su categoría propia cuando falta un código externo efectivo.</td></tr>
+      <tr><th scope="row">Otras causas naturales</th><td>Resto de A00–Q99 y U00–U99</td><td>Último grupo natural para estos rangos.</td></tr>
     </tbody>
   </table>
-  <p>El orden de evaluación es <code>1–11 → 13 → 14 → 16 → 17 → 18 → 15 → 12</code>. El número de grupo en la tabla conserva el orden de catálogo. Los grupos residuales reciben únicamente los códigos que no coinciden con una regla anterior.</p>
+  <p>Las causas naturales específicas preceden a los residuos de sus capítulos. El diagnóstico externo seleccionado activa primero la tabla común. El residual natural y la asignación de los registros sin grupo cierran la clasificación.</p>
 </section>
 
 <section aria-labelledby="catalogo-detallado-adulto">
-  <h4 id="catalogo-detallado-adulto">Catálogo detallado desde los 18 años</h4>
-  <p>La clasificación adulta comprueba primero si faltan ambos diagnósticos. Después asigna las causas específicas y los grupos restantes de neoplasias y enfermedades cardiovasculares. Para las causas externas utiliza el mismo diagnóstico que la macrocausa. Si <code>diag1</code> contiene un código externo utilizable se conserva. Si <code>diag1</code> falta, tiene formato incompatible o comienza con R, S o T, se usa <code>diag2</code> cuando contiene un código externo utilizable (V01–Y98). El grupo general <strong>Otra</strong> recibe los diagnósticos que quedan tras aplicar el catálogo.</p>
-  <p>El universo oncológico adulto se identifica en <code>diag1</code> con un código normalizado de categoría C00–C97, expresado con tres caracteres o con un carácter alfanumérico adicional. Los códigos D00–D48 forman el grupo <strong>Otras neoplasias (D00–D48)</strong>. La suma de las seis localizaciones previas, próstata y otros tumores malignos recupera el total adulto C00–C97. La ampliación sigue el criterio de clasificación y comprobación especificado en <code>Bitacora_Horiuchi_pendientes_RIS_20nov2026.txt</code>, puntos 6–10.</p>
+  <h4 id="catalogo-detallado-adulto">Detalle adulto desde los 18 años</h4>
+  <p>En adultos, el motor comprueba primero si faltan ambos diagnósticos y luego asigna las defunciones con un diagnóstico externo seleccionado. Las localizaciones oncológicas y las causas cardiovasculares específicas se asignan antes de los residuos de sus respectivos capítulos. El grupo «Otra» reúne los registros que quedan tras aplicar todas las reglas, incluidas las causas externas comunes.</p>
   <table>
-    <caption>Veintitrés causas adultas y reglas para asignarlas</caption>
-    <thead>
-      <tr><th scope="col">Causa</th><th scope="col">Campo</th><th scope="col">Códigos CIE-10 o condición</th><th scope="col">Precedencia y excepciones</th></tr>
-    </thead>
+    <caption>Causas naturales, mal definidas y residuales desde los 18 años</caption>
+    <thead><tr><th scope="col">Causa detallada</th><th scope="col">CIE-10 o condición</th><th scope="col">Asignación</th></tr></thead>
     <tbody>
-        <tr><th scope="row">Enfermedades respiratorias agudas de la vía respiratoria baja, excepto influenza y neumonía</th><td><code>diag1</code></td><td>J20–J22</td><td>Coincidencia por prefijo.</td></tr>
-        <tr><th scope="row">Influenza y neumonía</th><td><code>diag1</code></td><td>J09–J18</td><td>Coincidencia por prefijo.</td></tr>
-        <tr><th scope="row">Neoplasia maligna del estómago</th><td><code>diag1</code></td><td>C16</td><td>Coincidencia por prefijo.</td></tr>
-        <tr><th scope="row">Neoplasia maligna del colon, sigmoide, recto y ano</th><td><code>diag1</code></td><td>C18–C21</td><td>Coincidencia por prefijo.</td></tr>
-        <tr><th scope="row">Neoplasia maligna de la vesícula biliar y de otras partes de las vías biliares</th><td><code>diag1</code></td><td>C23–C24</td><td>Coincidencia por prefijo.</td></tr>
-        <tr><th scope="row">Neoplasia maligna de la tráquea, de los bronquios y del pulmón</th><td><code>diag1</code></td><td>C33–C34</td><td>Coincidencia por prefijo.</td></tr>
-        <tr><th scope="row">Neoplasia maligna de la mama femenina</th><td><code>diag1</code></td><td>C50</td><td>Requiere sexo femenino. C50 en hombres pasa a <strong>Otros tumores malignos</strong>.</td></tr>
-        <tr><th scope="row">Neoplasia maligna del útero</th><td><code>diag1</code></td><td>C53–C55</td><td>Coincidencia por prefijo.</td></tr>
-        <tr><th scope="row">Neoplasia maligna de próstata</th><td><code>diag1</code></td><td>C61</td><td>Categoría adulta específica, evaluada antes del residual de tumores malignos y antes de las causas externas. El motor clasifica según el diagnóstico y audita los registros C61 con sexo femenino.</td></tr>
-        <tr><th scope="row">Otros tumores malignos</th><td><code>diag1</code></td><td>C00–C97</td><td>Resto del rango tras evaluar las neoplasias específicas, incluido C50 en hombres. Se evalúa antes de las causas externas y de <strong>Otra</strong>.</td></tr>
-        <tr><th scope="row">Otras neoplasias (D00–D48)</th><td><code>diag1</code></td><td>D00–D48</td><td>Incluye neoplasias in situ, benignas o de comportamiento incierto o desconocido. La etiqueta pediátrica «Otras neoplasias» tiene otra definición y puede incluir código C.</td></tr>
-        <tr><th scope="row">Enfermedades isquémicas del corazón</th><td><code>diag1</code></td><td>I21–I25</td><td>Coincidencia por prefijo. El prefijo I20 queda fuera de esta categoría.</td></tr>
-        <tr><th scope="row">Enfermedades cerebrovasculares</th><td><code>diag1</code></td><td>I6</td><td>El patrón operativo es <code>^I6</code>.</td></tr>
-        <tr><th scope="row">Enfermedades hipertensivas</th><td><code>diag1</code></td><td>I1</td><td>El motor conserva el prefijo histórico <code>^I1</code>. La planilla enumera I10, I11, I12, I13 e I15.</td></tr>
-        <tr><th scope="row">Otras enfermedades cardiovasculares</th><td><code>diag1</code></td><td>Resto de I00–I99</td><td>Se evalúa después de las tres causas cardiovasculares específicas. Incluye I20 e I26 con las reglas vigentes.</td></tr>
-        <tr><th scope="row">Enfermedades crónicas de las vías respiratorias inferiores</th><td><code>diag1</code></td><td>J40–J47 y J60–J68</td><td>Coincidencia por prefijo.</td></tr>
-        <tr><th scope="row">Cirrosis y otras enfermedades del hígado</th><td><code>diag1</code></td><td>K70–K76</td><td>Coincidencia por prefijo.</td></tr>
-        <tr><th scope="row">Diabetes mellitus</th><td><code>diag1</code></td><td>E10–E14</td><td>Coincidencia por prefijo.</td></tr>
-        <tr><th scope="row">Lesiones autoinfligidas intencionalmente (suicidios)</th><td>Diagnóstico externo seleccionado</td><td>X60–X84</td><td>Coincidencia por prefijo. Y87.0 se considera en la clasificación pediátrica.</td></tr>
-        <tr><th scope="row">Accidentes de tránsito</th><td>Diagnóstico externo seleccionado</td><td>Códigos V con el formato <code>V</code> seguido de tres dígitos que acepta <code>es_acc_transito()</code></td><td>Predicado heredado detallado debajo.</td></tr>
-        <tr><th scope="row">Otras causas externas</th><td>Diagnóstico externo seleccionado</td><td>Resto de V01–Y98</td><td>Se evalúa después de suicidio y tránsito. Puede incluir caídas, agresiones, ahogamiento, accidentes fuera del predicado de tránsito y eventos externos de intención indeterminada.</td></tr>
-        <tr><th scope="row">Causas mal definidas o eventos de intención indeterminada</th><td><code>diag1</code> y <code>diag2</code></td><td>Ambos campos ausentes después de la normalización.</td><td>Es la primera comprobación adulta. Los rangos pediátricos R00–R94, R96–R99, Y10–Y34 e Y87.2 no activan esta categoría por sí solos en adultos.</td></tr>
-        <tr><th scope="row">Otra</th><td><code>diag1</code> y <code>diag2</code></td><td>Sin coincidencia con una regla anterior.</td><td>Residual adulta. Incluye diagnósticos informados fuera de los patrones anteriores, como N18. Con S/T y sin código externo utilizable, la naturaleza de la lesión permanece aquí en el detalle y figura en «Lesiones sin código externo» en el agregado.</td></tr>
+      <tr><th scope="row">Enfermedades respiratorias agudas de la vía respiratoria baja, excepto influenza y neumonía</th><td>J20–J22</td><td></td></tr>
+      <tr><th scope="row">Influenza y neumonía</th><td>J09–J18</td><td></td></tr>
+      <tr><th scope="row">Neoplasia maligna del estómago</th><td>C16</td><td></td></tr>
+      <tr><th scope="row">Neoplasia maligna del colon, sigmoide, recto y ano</th><td>C18–C21</td><td></td></tr>
+      <tr><th scope="row">Neoplasia maligna de la vesícula biliar y de otras partes de las vías biliares</th><td>C23–C24</td><td></td></tr>
+      <tr><th scope="row">Neoplasia maligna de la tráquea, de los bronquios y del pulmón</th><td>C33–C34</td><td></td></tr>
+      <tr><th scope="row">Neoplasia maligna de la mama femenina</th><td>C50 en mujeres</td><td>C50 en hombres pasa a «Otros tumores malignos».</td></tr>
+      <tr><th scope="row">Neoplasia maligna del útero</th><td>C53–C55</td><td></td></tr>
+      <tr><th scope="row">Neoplasia maligna de próstata</th><td>C61</td><td>Se clasifica según el diagnóstico. La auditoría cuenta los registros C61 con sexo femenino.</td></tr>
+      <tr><th scope="row">Otros tumores malignos</th><td>Resto de C00–C97</td><td>Se aplica después de las siete localizaciones específicas de esta tabla.</td></tr>
+      <tr><th scope="row">Otras neoplasias</th><td>D00–D48</td><td>Incluye neoplasias in situ, benignas y de comportamiento incierto o desconocido.</td></tr>
+      <tr><th scope="row">Enfermedades isquémicas del corazón</th><td>I20–I25</td><td>Incluye I20, de acuerdo con la lista oficial del DEIS.</td></tr>
+      <tr><th scope="row">Enfermedades cerebrovasculares</th><td>I60–I69</td><td></td></tr>
+      <tr><th scope="row">Enfermedades hipertensivas</th><td>I10–I19</td><td>Conserva el rango operativo del prefijo histórico I1.</td></tr>
+      <tr><th scope="row">Otras enfermedades cardiovasculares</th><td>Resto de I00–I99</td><td>Incluye I26 una vez aplicadas las tres reglas cardiovasculares específicas.</td></tr>
+      <tr><th scope="row">Enfermedades crónicas de las vías respiratorias inferiores</th><td>J40–J47 y J60–J68</td><td></td></tr>
+      <tr><th scope="row">Cirrosis y otras enfermedades del hígado</th><td>K70–K76</td><td></td></tr>
+      <tr><th scope="row">Diabetes mellitus</th><td>E10–E14</td><td></td></tr>
+      <tr><th scope="row">Causas mal definidas</th><td>Ambos diagnósticos ausentes después de la normalización</td><td>Es la primera comprobación adulta.</td></tr>
+      <tr><th scope="row">Otra</th><td>Diagnóstico que queda tras aplicar todas las reglas</td><td>Incluye N18 y códigos S o T cuando falta un código externo efectivo. Los códigos R sin causa externa efectiva se asignan a «Otra» en esta rama.</td></tr>
     </tbody>
   </table>
-  <h5 id="mensual-residuales-adultas">Cómo se distinguen las categorías restantes</h5>
-  <table>
-    <caption>Ejemplos de causa detallada y macrocausa desde los 18 años</caption>
-    <thead><tr><th scope="col">Diagnósticos</th><th scope="col">Causa detallada</th><th scope="col">Macrocausa</th></tr></thead>
-    <tbody>
-      <tr><th scope="row"><code>diag1 = S72.0</code> y <code>diag2 = W19.0</code></th><td>Otras causas externas</td><td>Causas externas</td></tr>
-      <tr><th scope="row"><code>diag1 = D32.0</code></th><td>Otras neoplasias (D00–D48)</td><td>Otras neoplasias</td></tr>
-      <tr><th scope="row"><code>diag1 = C64</code></th><td>Otros tumores malignos</td><td>Cáncer (tumores malignos)</td></tr>
-      <tr><th scope="row"><code>diag1 = I26.9</code></th><td>Otras enfermedades cardiovasculares</td><td>Cardiovascular</td></tr>
-      <tr><th scope="row"><code>diag1 = N18.9</code></th><td>Otra</td><td>Genitourinario</td></tr>
-    </tbody>
-  </table>
-  <p>En adultos, tránsito, suicidio y otras causas externas cubren la macrocausa «Causas externas». Las tres causas cardiovasculares específicas más «Otras enfermedades cardiovasculares» forman el total cardiovascular para diagnósticos I con formato compatible. Los nuevos grupos reasignan aportes entre causas detalladas. La exposición, las defunciones totales y la brecha D10–D1 se calculan sobre la misma población.</p>
-  <p>La unión tiene 39 etiquetas distintas. <strong>Accidentes de tránsito</strong> y <strong>Causas mal definidas o eventos de intención indeterminada</strong> se comparten entre ambos catálogos. Cada catálogo aplica sus propias reglas para la segunda. Las etiquetas pediátrica y adulta de suicidio se mantienen separadas en el detalle.</p>
-  <details class="tech">
-    <summary>Predicado heredado para accidentes de tránsito</summary>
-    <p>En el catálogo pediátrico <code>es_acc_transito()</code> recibe <code>diag2</code> normalizado. En adultos recibe el diagnóstico externo seleccionado con la regla de la macrocausa. Exige el formato <code>V</code> seguido de tres dígitos, con las dos primeras cifras entre 01 y 89. El código combina esas dos cifras con la última según la siguiente lista. La regla particular <code>V67</code> tiene prioridad sobre el rango <code>V60–V68</code>. La lista transcribe el predicado del software heredado.</p>
-    <p>La auditoría frente a la lista oficial DEIS de diciembre de 2025 comparó 409 subcódigos de tránsito general y ferroviario con los 672 del predicado RIS. Encontró 408 comunes. <code>V19.8</code> figura en tránsito en el Excel del DEIS y entra en «Otras causas externas» en el detalle adulto RIS si es el diagnóstico externo seleccionado. I20 está en el grupo de isquémicas del DEIS y en «Otras enfermedades cardiovasculares» en el RIS.</p>
-    <ul>
-      <li><code>V01–V06</code> acepta 1 y 9. <code>V09</code> acepta 2, 3 y 9. <code>V10–V18</code> acepta 0–5 y 9. <code>V19</code> acepta 0–6 y 9.</li>
-      <li><code>V20–V28</code> acepta 0–5 y 9. <code>V29</code> acepta 4–6, 8 y 9.</li>
-      <li><code>V30–V38</code>, <code>V40–V48</code>, <code>V50–V58</code>, <code>V60–V68</code> y <code>V70–V78</code> aceptan 0–7 y 9, salvo <code>V67</code>, que acepta 4–7 y 9.</li>
-      <li><code>V39</code>, <code>V49</code>, <code>V59</code>, <code>V69</code> y <code>V79</code> aceptan 0–6, 8 y 9.</li>
-      <li><code>V80–V81</code> y <code>V87–V88</code> aceptan 0–9. <code>V82</code> acepta 1–9. <code>V83–V86</code> acepta 0–4. <code>V89</code> acepta 2, 3 y 9.</li>
-    </ul>
-  </details>
+  <p>Los tumores malignos se identifican por la causa básica C00–C97. La ampliación que separó próstata y las demás localizaciones del residual general se documenta en <cite>Bitacora_Horiuchi_pendientes_RIS_20nov2026.txt</cite>, puntos 6–10. El cáncer de próstata aporta a la macrocausa cáncer en ambos tramos de edad. El detalle pediátrico lo registra en «Otros tumores malignos» y el detalle adulto publica una fila propia.</p>
 </section>
-<figure class="source-code"><figcaption><code>horiuchi_seguimiento_mensual_2019.R</code> · líneas 869–876. Primero se identifican los sitios específicos del catálogo adulto. El último criterio captura los tumores malignos restantes.</figcaption><pre><code class="language-r">    maligno &amp; detecta_cie10(codigo_principal, cancer_estomago),
-    maligno &amp; detecta_cie10(codigo_principal, cancer_colorrectal),
-    maligno &amp; detecta_cie10(codigo_principal, cancer_vesicula),
-    maligno &amp; detecta_cie10(codigo_principal, cancer_pulmon),
-    maligno &amp; detecta_cie10(codigo_principal, cancer_mama) &amp; sexo %in% &quot;Mujer&quot;,
-    maligno &amp; detecta_cie10(codigo_principal, cancer_utero),
-    maligno &amp; detecta_cie10(codigo_principal, &quot;^C61&quot;),
-    maligno,</code></pre></figure>
-<figure class="source-code"><figcaption><code>horiuchi_seguimiento_mensual_2019.R</code> · líneas 877–888. Tras las causas específicas, el motor asigna las demás neoplasias, causas cardiovasculares y externas.</figcaption><pre><code class="language-r">    detecta_cie10(codigo_principal, &quot;^D(?:[0-3][0-9]|4[0-8])&quot;),
-    detecta_cie10(codigo_principal, enfermedades_isquemicas),
-    detecta_cie10(codigo_principal, enfermedades_cerebrovasculares),
-    detecta_cie10(codigo_principal, enfermedades_hipertensivas),
-    detecta_cie10(codigo_principal, &quot;^I&quot;),
-    detecta_cie10(codigo_principal, enfermedades_cronicas_respiratorias),
-    detecta_cie10(codigo_principal, enfermedades_higado),
-    detecta_cie10(codigo_principal, diabetes_mellitus),
-    detecta_cie10(codigo_principal, lesiones_autoinfligidas),
-    es_acc_transito(codigo_principal),
-    codigo_cie10_externo(codigo_principal),
-    TRUE</code></pre></figure>
+
+<section aria-labelledby="catalogo-externas-comunes">
+  <h4 id="catalogo-externas-comunes">Seis causas externas comunes a todas las edades</h4>
+  <p>Estas reglas utilizan el diagnóstico externo seleccionado con el mismo criterio que la macrocausa. Los cinco grupos específicos se evalúan antes del residual. Juntos cubren la macrocausa Causas externas.</p>
+  <table>
+    <caption>Clasificación por CIE-10 del diagnóstico externo seleccionado</caption>
+    <thead><tr><th scope="col">Causa detallada</th><th scope="col">CIE-10 o condición</th><th scope="col">Asignación</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Accidentes de tránsito</th><td>Subcódigos V aceptados por <code>es_acc_transito()</code></td><td>Usa el predicado RIS, cuya concordancia con la lista oficial DEIS se detalla debajo.</td></tr>
+      <tr><th scope="row">Ahogamiento accidental</th><td>W65–W74</td><td>W75–W84 pasan al residual externo si se selecciona uno de esos códigos.</td></tr>
+      <tr><th scope="row">Lesiones autoinfligidas intencionalmente (suicidios)</th><td>X60–X84 y Y87.0</td><td>Y87.0 se compara de forma exacta una vez normalizado.</td></tr>
+      <tr><th scope="row">Agresiones y homicidios</th><td>X85–X99, Y00–Y09 y Y87.1</td><td>Y87.1 se compara de forma exacta una vez normalizado.</td></tr>
+      <tr><th scope="row">Eventos de intención indeterminada</th><td>Y10–Y34 y Y87.2</td><td>Y87.2 se compara de forma exacta una vez normalizado.</td></tr>
+      <tr><th scope="row">Otras causas externas</th><td>Resto de V01–V99, W00–W99, X00–X99 y Y00–Y98</td><td>Incluye caídas y códigos de transporte fuera del predicado RIS. Se evalúa al final de las causas externas.</td></tr>
+    </tbody>
+  </table>
+  <details class="tech">
+    <summary>Predicado RIS para accidentes de tránsito y contraste con DEIS</summary>
+    <p>La función <code>es_acc_transito()</code> exige <code>V</code> y tres dígitos. El predicado combina las dos primeras cifras con el último dígito. La regla específica de <code>V67</code> tiene prioridad sobre <code>V60–V68</code>.</p>
+    <ul>
+      <li><code>V01–V06</code> admite 1 y 9. <code>V09</code> admite 2, 3 y 9. <code>V10–V18</code> admite 0–5 y 9. <code>V19</code> admite 0–6 y 9.</li>
+      <li><code>V20–V28</code> admite 0–5 y 9. <code>V29</code> admite 4–6, 8 y 9.</li>
+      <li><code>V30–V38</code>, <code>V40–V48</code>, <code>V50–V58</code>, <code>V60–V68</code> y <code>V70–V78</code> admiten 0–7 y 9, salvo <code>V67</code>, que admite 4–7 y 9.</li>
+      <li><code>V39</code>, <code>V49</code>, <code>V59</code>, <code>V69</code> y <code>V79</code> admiten 0–6, 8 y 9.</li>
+      <li><code>V80–V81</code> y <code>V87–V88</code> admiten 0–9. <code>V82</code> admite 1–9. <code>V83–V86</code> admite 0–4. <code>V89</code> admite 2, 3 y 9.</li>
+    </ul>
+    <p>La auditoría cotejó los 672 subcódigos del predicado RIS con los 409 de los dos grupos oficiales DEIS para tránsito general y ferroviario. Hay 408 comunes, 264 exclusivos del predicado RIS y uno exclusivo de DEIS. La fuente DEIS describe expresamente los 264 subcódigos adicionales del predicado RIS como accidentes no de tránsito. Estas cifras cuentan entradas del catálogo. El efecto sobre las defunciones se mide al aplicar el clasificador a los registros. <code>V19.8</code> está en el grupo de tránsito del DEIS y queda en «Otras causas externas» del RIS en ambos tramos de edad. <a href="https://repositoriodeis.minsal.cl/ContenidoSitioWeb2020/uploads/2021/03/Lista%20Becker-adaptada%20a%20Chile.xlsx">Lista oficial Becker adaptada a Chile, DEIS/MINSAL, diciembre de 2025</a>.</p>
+  </details>
+  <p class="source">El rango de isquémicas <code>I20–I25</code> toma como referencia la lista oficial de diciembre de 2025. La selección de trabajo <cite>Causas para descomposición EV</cite> enumeraba <code>I21–I25</code>. Para hipertensivas el motor conserva su rango histórico <code>I10–I19</code>. La selección de trabajo enumeraba <code>I10</code>, <code>I11</code>, <code>I12</code>, <code>I13</code> e <code>I15</code>. <a href="https://repositoriodeis.minsal.cl/ContenidoSitioWeb2020/uploads/2021/03/Lista%20Becker-adaptada%20a%20Chile.xlsx">Archivo oficial de clasificación DEIS/MINSAL</a>.</p>
+</section>
+
+<section aria-labelledby="mensual-residuales-adultas">
+  <h4 id="mensual-residuales-adultas">Ejemplos de asignación por causa a ambas edades</h4>
+  <table>
+    <caption>Relación entre diagnóstico, causa detallada y macrocausa</caption>
+    <thead><tr><th scope="col">Diagnósticos</th><th scope="col">Detalle a edades 0–17</th><th scope="col">Detalle desde los 18</th><th scope="col">Macrocausa</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>diag1 = S72.0</code> y <code>diag2 = W19.0</code></th><td>Otras causas externas</td><td>Otras causas externas</td><td>Causas externas</td></tr>
+      <tr><th scope="row"><code>diag1 = S72.0</code> y <code>diag2 = Y87.2</code></th><td>Eventos de intención indeterminada</td><td>Eventos de intención indeterminada</td><td>Causas externas</td></tr>
+      <tr><th scope="row"><code>diag1 = D32.0</code></th><td>Tumores del sistema nervioso central</td><td>Otras neoplasias</td><td>Otras neoplasias</td></tr>
+      <tr><th scope="row"><code>diag1 = C64</code></th><td>Otros tumores malignos</td><td>Otros tumores malignos</td><td>Cáncer (tumores malignos)</td></tr>
+      <tr><th scope="row"><code>diag1 = C61</code></th><td>Otros tumores malignos</td><td>Neoplasia maligna de próstata</td><td>Cáncer (tumores malignos)</td></tr>
+      <tr><th scope="row"><code>diag1 = I20.0</code></th><td>Enfermedades isquémicas del corazón</td><td>Enfermedades isquémicas del corazón</td><td>Cardiovascular</td></tr>
+      <tr><th scope="row"><code>diag1 = I26.9</code></th><td>Otras enfermedades cardiovasculares</td><td>Otras enfermedades cardiovasculares</td><td>Cardiovascular</td></tr>
+      <tr><th scope="row"><code>diag1 = N18.9</code></th><td>Otras causas naturales</td><td>Otra</td><td>Genitourinario</td></tr>
+      <tr><th scope="row"><code>diag1 = V19.8</code></th><td>Otras causas externas</td><td>Otras causas externas</td><td>Causas externas</td></tr>
+    </tbody>
+  </table>
+  <p>Las causas cardiovasculares específicas más su residual reproducen el total I00–I99 a ambas edades. Las seis causas externas reproducen el total V01–Y98. El grupo detallado «Tumores del sistema nervioso central» reúne códigos C y D. La <a href="#mensual-macrocausas">clasificación por macrocausa</a> asigna los códigos C a «Cáncer (tumores malignos)» y los D a «Otras neoplasias».</p>
+</section>
+<figure class="source-code"><figcaption><code>horiuchi_seguimiento_mensual_2019.R</code> · líneas 832–841. Las seis causas externas comparten el mismo orden de asignación en 0–17 y 18+.</figcaption><pre><code class="language-r">clasificar_causa_externa &lt;- function(principal) {
+  primera_regla(list(
+    es_acc_transito(principal),
+    detecta_cie10(principal, &quot;^W(?:6[5-9]|7[0-4])&quot;),
+    detecta_cie10(principal, &quot;^(?:X(?:[67][0-9]|8[0-4])|Y870$)&quot;),
+    detecta_cie10(principal, &quot;^(?:X(?:8[5-9]|9[0-9])|Y0[0-9]|Y871$)&quot;),
+    detecta_cie10(principal, &quot;^Y(?:[12][0-9]|3[0-4]|872$)&quot;),
+    codigo_cie10_externo(principal)
+  ), as.list(causas_externas))
+}</code></pre></figure>
+<figure class="source-code"><figcaption><code>horiuchi_seguimiento_mensual_2019.R</code> · líneas 653–658. Los prefijos cardiovasculares se evalúan en orden. Isquémicas cubre I20–I25 según DEIS.</figcaption><pre><code class="language-r">patrones_cardiovasculares &lt;- c(
+  &quot;Enfermedades isquémicas del corazón&quot; = &quot;^I2[0-5]&quot;,
+  &quot;Enfermedades cerebrovasculares&quot; = &quot;^I6&quot;,
+  &quot;Enfermedades hipertensivas&quot; = &quot;^I1&quot;,
+  &quot;Otras enfermedades cardiovasculares&quot; = &quot;^I&quot;
+)</code></pre></figure>
+<figure class="source-code"><figcaption><code>horiuchi_seguimiento_mensual_2019.R</code> · líneas 848–853. Los catálogos aplican los grupos restantes de neoplasias después de asignar sus categorías específicas.</figcaption><pre><code class="language-r">clasificar_neoplasia_residual &lt;- function(principal) {
+  primera_regla(list(
+    codigo_cie10_maligno(principal),
+    detecta_cie10(principal, patron_otras_neoplasias)
+  ), as.list(causas_neoplasias_residuales))
+}</code></pre></figure>
 <h4 id="mensual-macrocausas">Macrocausas CIE-10 comunes a todas las edades</h4>
 <p>La descomposición por educación agrupaba causas en capítulos amplios de la CIE-10, incluidos circulatorio, respiratorio, digestivo y neoplasias. La versión mensual de ingreso recupera ese nivel de agregación. Aquí se divide el capítulo de neoplasias para publicar por separado el total de tumores malignos (C00–C97) y las otras neoplasias (D00–D48). La versión archivada de las salidas de educación rotula su grupo como «Tumores [Neoplasias]». Para cotejar los totales de cáncer entre ingreso y educación, hay que confirmar los códigos incluidos en ese grupo de educación.</p>
-<p><strong>Cáncer</strong> abarca todos los tumores malignos identificados en el diagnóstico principal, incluidos los de próstata, los sitios restantes, los casos pediátricos y los tumores de mama registrados en hombres. Un código maligno presente exclusivamente en el diagnóstico secundario queda fuera de este total. <strong>Cardiovascular</strong> abarca todos los I00–I99 e incluye causas como embolia pulmonar (I26), que queda en «Otras enfermedades cardiovasculares» en el detalle adulto. Respiratorio (J) y Digestivo (K) abarcan sus capítulos correspondientes. Por ejemplo, una defunción adulta por insuficiencia renal (N18) contribuye a «Otra» en el detalle y a «Genitourinario» en el agregado.</p>
+<p><strong>Cáncer</strong> abarca todos los tumores malignos identificados en el diagnóstico principal, incluidos los de próstata, los sitios restantes, los casos pediátricos y los tumores de mama registrados en hombres. Un código maligno presente exclusivamente en el diagnóstico secundario queda fuera de este total. <strong>Cardiovascular</strong> abarca todos los I00–I99 e incluye causas como embolia pulmonar (I26), que queda en «Otras enfermedades cardiovasculares» en el detalle de ambas edades. Respiratorio (J) y Digestivo (K) abarcan sus capítulos correspondientes. Por ejemplo, una defunción adulta por insuficiencia renal (N18) contribuye a «Otra» en el detalle y a «Genitourinario» en el agregado.</p>
 <table>
 <caption>Veintitrés macrocausas y sus códigos CIE-10</caption>
 <thead><tr><th scope="col">Macrocausa</th><th scope="col">Códigos o regla de asignación</th></tr></thead>
@@ -333,9 +356,9 @@ footer{padding:1.25rem max(1rem,4vw);border-top:1px solid var(--line);color:var(
 <tr><th scope="row">Sin causa clasificable</th><td>Diagnóstico principal ausente o con formato inválido, sin código externo utilizable</td></tr>
 </tbody>
 </table>
-<p>El motor toma el diagnóstico principal normalizado. Si falta, tiene formato incompatible o comienza por R, S o T, puede usar el diagnóstico secundario cuando contiene un código válido de causa externa (V01–Y98). En ausencia de ese código externo, el diagnóstico principal R queda en «Síntomas y signos» y S/T en «Lesiones sin código externo». El grupo «Sin causa clasificable» recibe los registros sin diagnóstico utilizable. El control de formato admite tres caracteres tras la normalización y un cuarto carácter alfanumérico opcional. La validación comprende formato y rango operativo del catálogo.</p>
+<p>El motor toma el diagnóstico principal normalizado. Si falta, tiene formato incompatible o comienza por R, S o T, puede usar el diagnóstico secundario cuando contiene un código válido de causa externa (V01–Y98). En ausencia de ese código externo, el diagnóstico principal R queda en «Síntomas y signos» y S/T en «Lesiones sin código externo». El grupo «Sin causa clasificable» recibe los registros sin diagnóstico principal utilizable ni código externo secundario elegible. El control de formato admite tres caracteres tras la normalización y un cuarto carácter alfanumérico opcional. La validación comprende formato y rango operativo del catálogo.</p>
 <p>En el resultado detallado adulto, C61 se asigna a próstata según el código del diagnóstico, con independencia del sexo consignado. La auditoría cuenta discordancias entre el código y el sexo registrado. Un C50 con sexo registrado Hombre se suma a «Otros tumores malignos». Los casos de malignidad en el diagnóstico principal con un código externo secundario se incluyen en cáncer y se cuentan por separado en el control de discordancias.</p>
-<figure class="source-code"><figcaption><code>horiuchi_seguimiento_mensual_2019.R</code> · líneas 841–849. Selección del diagnóstico para la macrocausa y para las causas externas del catálogo adulto.</figcaption><pre><code class="language-r">resolver_codigo_principal &lt;- function(principal, secundario) {
+<figure class="source-code"><figcaption><code>horiuchi_seguimiento_mensual_2019.R</code> · líneas 822–830. Resolución del diagnóstico para ambos catálogos detallados y para las macrocausas.</figcaption><pre><code class="language-r">resolver_codigo_principal &lt;- function(principal, secundario) {
   principal[!codigo_cie10_formateado(principal)] &lt;- NA_character_
 
   # Una lesión o un registro inespecífico puede venir con el código externo en diag2.
@@ -344,11 +367,11 @@ footer{padding:1.25rem max(1rem,4vw);border-top:1px solid var(--line);color:var(
   principal[usar_secundario] &lt;- secundario[usar_secundario]
   principal
 }</code></pre></figure>
-<p class="source">La selección de trabajo <cite>Causas para descomposición EV</cite> reúne parte de la <a href="https://deis.minsal.cl/centrofic/">lista oficial de Becker adaptada a Chile por DEIS/MINSAL en diciembre de 2025</a>. La edición oficial incluye próstata como C61X. El agrupamiento de la comparación con educación proviene del resumen <cite>resumen_descomp_quintile261125.csv</cite>. La CIE-10 de la OMS identifica el código de <a href="https://icd.who.int/browse10/2019/en/GetConcept?ConceptId=C61">tumor maligno de próstata (C61)</a>.</p>
+<p class="source">El agrupamiento de la comparación con educación proviene del resumen <cite>resumen_descomp_quintile261125.csv</cite>. La CIE-10 de la OMS identifica el código de <a href="https://icd.who.int/browse10/2019/en/GetConcept?ConceptId=C61">tumor maligno de próstata (C61)</a>.</p>
 <h4 id="mensual-agregacion-causas">Contribuciones por edad a partir de una descomposición conjunta</h4>
 <p>Cada peso de defunción aporta a una celda del cruce edad × causa detallada × macrocausa. Las celdas comparten la exposición en persona-años del mismo sexo, método, decil y edad. El motor divide el peso por esa exposición para obtener la fuerza de mortalidad de la celda y contrasta su suma con la mortalidad total de la edad. Una categoría residual como «Otra» puede reunir varias macrocausas, por lo que el cruce preserva la información del diagnóstico antes de agregar.</p>
 <p>Para cada sexo y método de ingreso se aplica Horiuchi una sola vez sobre las fuerzas de D1 y D10 en la grilla conjunta, usando el mismo cierre en todo el camino. Se suman sus contribuciones por etiqueta detallada o por macrocausa. Ambas lecturas reproducen el mismo aporte a cada edad y cierran sobre la brecha total en años, salvo el residuo numérico de integración. Son vistas de los mismos aportes, por lo que sumar las dos clasificaciones duplicaría la estimación. Próstata ya está incluida en el total de cáncer.</p>
-<figure class="source-code"><figcaption><code>horiuchi_seguimiento_mensual_2019.R</code> · líneas 1325–1333. Una descomposición sobre el cruce de las clasificaciones. Ambas tablas de contribuciones se obtienen sumando las mismas celdas.</figcaption><pre><code class="language-r">      ajuste &lt;- descomponer_horiuchi_mu(fuerzas[[1]], fuerzas[[2]], N = N, cierre_terminal = cierre)
+<figure class="source-code"><figcaption><code>horiuchi_seguimiento_mensual_2019.R</code> · líneas 1320–1328. Una descomposición sobre el cruce de las clasificaciones. Ambas tablas de contribuciones se obtienen sumando las mismas celdas.</figcaption><pre><code class="language-r">      ajuste &lt;- descomponer_horiuchi_mu(fuerzas[[1]], fuerzas[[2]], N = N, cierre_terminal = cierre)
       stopifnot(abs(ajuste$funcional_grupo_1 - ex0[[&quot;1&quot;]]) &lt; 1e-8,
                 abs(ajuste$funcional_grupo_2 - ex0[[&quot;10&quot;]]) &lt; 1e-8)
       grilla$contribucion_anios &lt;- ajuste$contribuciones
@@ -361,7 +384,7 @@ footer{padding:1.25rem max(1rem,4vw);border-top:1px solid var(--line);color:var(
 
 <h3 id="mensual-tasas">Tasas, probabilidades y descomposición</h3>
 <p>Para cada sexo, método de ingreso, decil y edad alcanzada, <var>E</var><sub>x</sub> es la suma de persona-años y <var>D</var><sub>x</sub> la suma de pesos de defunción. Se estima <var>m</var><sub>x</sub> = <var>D</var><sub>x</sub>/<var>E</var><sub>x</sub>, y para cada causa <var>c</var>, <var>m</var><sub>x,c</sub> = <var>D</var><sub>x,c</sub>/<var>E</var><sub>x</sub>. Todas las causas de una celda comparten el mismo denominador. Con fuerza constante dentro del año de edad, <var>q</var><sub>x</sub> = 1 − exp(−<var>m</var><sub>x</sub>) es la probabilidad anual modelada. Con riesgos competitivos constantes, la probabilidad anual por causa es <var>q</var><sub>x,c</sub> = <var>q</var><sub>x</sub>·<var>D</var><sub>x,c</sub>/<var>D</var><sub>x</sub> si hay muertes en la celda, y cero si no las hay. El estimador de edad cero combina la exposición remanente de nacidos en 2018 con la de nacidos en 2019 durante el calendario. Por tanto, la probabilidad anual modelada de edad cero no corresponde directamente a la proporción de la cohorte de nacidos en 2019 que falleció antes del primer cumpleaños.</p>
-<figure class="source-code"><figcaption><code>horiuchi_seguimiento_mensual_2019.R</code> · líneas 1027–1030. Tasas de período y probabilidades anuales bajo fuerza constante. La misma función procesa causas detalladas y macrocausas.</figcaption><pre><code class="language-r">calcular_tasas_causa &lt;- function(tasas, cierre) {
+<figure class="source-code"><figcaption><code>horiuchi_seguimiento_mensual_2019.R</code> · líneas 1022–1025. Tasas de período y probabilidades anuales bajo fuerza constante. La misma función procesa causas detalladas y macrocausas.</figcaption><pre><code class="language-r">calcular_tasas_causa &lt;- function(tasas, cierre) {
   tasas$mxc &lt;- tasas$Dxc / tasas$Ex
   fraccion &lt;- ifelse(tasas$Dx &gt; 0, tasas$Dxc / tasas$Dx, 0)
   tasas$qxc_anual_modelado &lt;- fraccion * -expm1(-tasas$Dx / tasas$Ex)</code></pre></figure>
@@ -391,7 +414,7 @@ Rscript --vanilla ejecutar_horiuchi_mensual_2019.R --hogar=laxo</code></pre></fi
 <tbody>
 <tr><td><code>mortalidad_1_4/</code> y <code>mortalidad_edad0/</code></td><td>Parquet individuales y CSV de las etapas infantiles.</td><td>Los Parquet aportan el vínculo y los deciles parentales. Los CSV reproducen los cálculos autónomos del método anterior.</td></tr>
 <tr><td><code>preparacion/</code></td><td><code>poblacion_mensual_armonizada.parquet</code> y <code>auditoria_poblacion_mensual.csv</code>.</td><td>Una fila por persona, fecha mensual y ambas definiciones de decil según corresponda. El CSV informa cobertura y exclusiones.</td></tr>
-<tr><td><code>horiuchi/</code></td><td><code>mortalidad_total.csv</code> y <code>mortalidad_por_causa.csv</code>.</td><td>Exposición en persona-años, pesos de defunción, tasas y probabilidades anuales modeladas. La clasificación detallada tiene 39 etiquetas distintas. Desde los 18 años, el CSV incluye otras causas externas, otras neoplasias (D00–D48) y otras enfermedades cardiovasculares.</td></tr>
+<tr><td><code>horiuchi/</code></td><td><code>mortalidad_total.csv</code> y <code>mortalidad_por_causa.csv</code>.</td><td>Exposición en persona-años, pesos de defunción, tasas y probabilidades anuales modeladas. La clasificación detallada tiene 37 etiquetas distintas. Ambos tramos etarios incluyen otras neoplasias, otras enfermedades cardiovasculares y las mismas seis causas externas. El detalle de otras neoplasias aplica las exclusiones específicas de cada edad.</td></tr>
 <tr><td><code>horiuchi/</code></td><td><code>mortalidad_por_macrocausa.csv</code></td><td>Tasas, defunciones ponderadas, exposición y probabilidades para las 23 macrocausas por sexo, método, decil y edad.</td></tr>
 <tr><td><code>horiuchi/</code></td><td><code>tablas_vida.csv</code>, <code>resumen_esperanza_vida.csv</code>, <code>brechas.csv</code>.</td><td>Esperanza de vida en el intervalo abierto o esperanza temporal si se eligió truncar. La variante mensual entrega estimaciones puntuales. La simulación de intervalos corresponde a la especificación histórica.</td></tr>
 <tr><td><code>horiuchi/</code></td><td><code>horiuchi_edad_causa.csv</code>, <code>horiuchi_grupos_edad.csv</code> y <code>horiuchi_por_causa.csv</code>.</td><td>Las columnas <code>contribucion_anios</code> y <code>brecha_D10_D1</code> siguen D10 menos D1. Para cotejar las salidas históricas, use las columnas de signo inverso cuando corresponda.</td></tr>
@@ -934,7 +957,7 @@ valor_Lx &lt;- lx * insumos$nx * factor_intervalo</code></pre>
 <li id="ref-demodecomp"><a href="https://cran.r-universe.dev/DemoDecomp/doc/manual.html">DemoDecomp, manual de referencia</a>. Documentación de la función <code>horiuchi()</code> y sus parámetros.</li>
 </ol>
 <p>Las referencias epidemiológicas sustentan las definiciones generales. Las reglas históricas se contrastaron contra los seis scripts históricos incluidos en el <cite>Scripts_Horiuchi_RIS_2019.zip</cite>. El maestro mensual ejecuta el método de período. Los fragmentos citan los archivos y las líneas de la versión documentada. Esta documentación describe el código y sus resultados esperados. La verificación de resultados numéricos con las bases institucionales queda fuera de este manual.</p>
-<p class="source">Huella SHA-256 del ZIP mensual: <code>BE904BAA92D7DD47CB54F7856B8F54E03C2ABC9597FD82555DBD348BC1EBBD3A</code>.</p>
+<p class="source">Huella SHA-256 del ZIP mensual: <code>2E6CE003C683F842B97702672EEF351F582B65A159E7B5790259E4D7F15C8A96</code>.</p>
 </section>
 </main>
 </div>
