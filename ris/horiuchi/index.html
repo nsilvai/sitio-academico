@@ -90,6 +90,7 @@ footer{padding:1.25rem max(1rem,4vw);border-top:1px solid var(--line);color:var(
 @media(max-width:850px){.sidebar ul{columns:2}.sidebar li{break-inside:avoid}}
 @media(max-width:550px){.sidebar ul{columns:1}.table-scroll table{min-width:520px}}
 @media print{.table-scroll{overflow:visible}.table-scroll table{min-width:0}}
+.sidebar .subentry{padding-left:.65rem;font-size:.85rem}.sidebar .subentry a{color:var(--muted)}
 </style>
 </head>
 <body>
@@ -100,6 +101,7 @@ footer{padding:1.25rem max(1rem,4vw);border-top:1px solid var(--line);color:var(
 <h1>Mortalidad por ingreso y descomposición de Horiuchi</h1>
 <p>Manual epidemiológico y de código. Tabla de vida de período por edad cumplida en 2019, con exposición y defunciones de resolución mensual. El flujo parte de los paneles de ingreso per cápita del hogar ya construidos.</p>
 <p class="version">Método de período · Manual actualizado el 29 de diciembre de 2026</p>
+<p class="version">Edición ampliada con ejemplos numéricos y trazas de los scripts de R</p>
 </div>
 </header>
 <div class="wrap">
@@ -110,13 +112,16 @@ footer{padding:1.25rem max(1rem,4vw);border-top:1px solid var(--line);color:var(
 <li><a href="#mensual-vigente">Qué se estima</a></li>
 <li><a href="#mensual-insumos">Fuentes, hogares y deciles</a></li>
 <li><a href="#filiacion">Filiación y armonización</a></li>
+<li class="subentry"><a href="#busqueda-hijos">Búsqueda de hijos en dos pasadas</a></li>
 <li><a href="#mensual-persona-tiempo">Persona-tiempo y defunciones</a></li>
 <li><a href="#mensual-catalogo-causas">Causas detalladas y macrocausas</a></li>
 <li><a href="#mensual-tasas">Tasas y tabla de vida</a></li>
 <li><a href="#horiuchi">Descomposición de Horiuchi</a></li>
 <li><a href="#mensual-deciles-adyacentes">Pares de deciles adyacentes</a></li>
+<li class="subentry"><a href="#horiuchi-ejemplo-trayectorias">Ejemplo de descomposición</a></li>
 <li><a href="#mensual-ejecucion">Ejecución y mapa del código</a></li>
 <li><a href="#productos">Productos y controles</a></li>
+<li class="subentry"><a href="#mensual-dos-balances">Balances de cobertura</a></li>
 <li><a href="#interpretacion">Interpretación</a></li>
 <li><a href="#glosario">Glosario</a></li>
 <li><a href="#referencias">Referencias</a></li>
@@ -176,6 +181,30 @@ footer{padding:1.25rem max(1rem,4vw);border-top:1px solid var(--line);color:var(
 <section id="filiacion">
 <h2>Filiación y armonización de la población</h2>
 <p>Los dos módulos infantiles recuperan las personas nacidas en 2014–2018 y 2018–2019, respectivamente. Buscan primero los identificadores con un mes de nacimiento válido en la ventana y luego recuperan todas sus filas de filiación. La segunda búsqueda incorpora vínculos cuya fila carece de fecha. Se verifica una fecha válida por niño, se deduplican los pares niño–progenitor y se excluyen los vínculos autorreferentes.</p>
+<h3 id="busqueda-hijos">Dos búsquedas en la base Hijos del Registro Civil</h3>
+<p>La unidad del archivo <strong>Hijos SRCeI</strong> es la fila de filiación. Un niño puede aparecer en varias filas con el mismo identificador <code>run_hijo_inn</code>, por ejemplo una por cada progenitor registrado o varias copias de un mismo vínculo. Los módulos leen ese identificador, el identificador del progenitor <code>run_padre_inn</code>, el mes de nacimiento <code>fecha_nac_hijo</code> y el sexo del niño <code>sexo_hijo</code>. Primero se identifica qué niños podrían aportar seguimiento en 2019. Después se recuperan los vínculos registrados de cada uno.</p>
+<ol>
+<li><strong>Identificar niños por mes de nacimiento.</strong> Se normaliza el identificador y se verifica que el mes sea válido en el formato <code>AAAAMM</code>. Se extrae el conjunto de identificadores que tienen al menos una fila con mes válido entre <code>201401</code> y <code>201812</code> para el primer módulo, o entre <code>201801</code> y <code>201912</code> para el segundo. Las ventanas permiten recuperar a quienes cumplen 5 años durante 2019, a quienes cumplen 1 y a quienes nacen en 2019.</li>
+<li><strong>Recuperar todas las relaciones de esos niños.</strong> Con el conjunto de identificadores se vuelve a buscar en Hijos SRCeI usando sólo <code>run_hijo_inn</code> como llave. Esta pasada recupera las filas con un progenitor registrado y fecha faltante. También recupera una segunda fecha válida fuera de la ventana inicial si corresponde al mismo niño, para que la comprobación detecte la contradicción.</li>
+<li><strong>Consolidar la información individual y los pares de filiación.</strong> Se agrupa por <code>run_hijo_inn</code> y se exige exactamente un mes de nacimiento válido y distinto. Los meses incompatibles generan una auditoría y detienen la etapa. Si existen dos valores reconocibles de sexo del niño y se contradicen, el conflicto se audita y <code>sexo_hijo</code> queda faltante para la armonización posterior. En una tabla de relaciones aparte se conservan pares únicos niño–progenitor y se auditan y excluyen los pares donde los dos identificadores coinciden.</li>
+</ol>
+<figure class="source-code"><figcaption><code>analisis_mortalidad_edad0_2019_mensual.R</code> · líneas 765–779. En el insumo Parquet, la segunda búsqueda filtra por los identificadores seleccionados y vuelve a normalizar los datos recuperados. La etapa para nacidos en 2014–2018 aplica la misma lógica en <code>analisis_mortalidad_2019_deciles.R</code>, líneas 668–687 y 723–829.</figcaption><pre><code class="language-r">  consulta_relaciones &lt;- dplyr::select(ds_hijos, dplyr::all_of(columnas_hijos))
+  hijos_raw &lt;- leer_consulta_por_lotes_filtrando_ids(
+    consulta_relaciones,
+    "run_hijo_inn",
+    ids_ninos_cohorte,
+    "SRCeI: recuperacion exacta de todas las relaciones"
+  )
+}
+hijos_raw[, `:=`(
+  run_hijo_inn = normalizar_id(run_hijo_inn, "run_hijo_inn"),
+  run_padre_inn = normalizar_id(run_padre_inn, "run_padre_inn"),
+  fecha_nac_hijo = normalizar_yyyymm(fecha_nac_hijo),
+  sexo_hijo = normalizar_sexo(sexo_hijo)
+)]
+hijos_raw &lt;- hijos_raw[run_hijo_inn %in% ids_ninos_cohorte]</code></pre></figure>
+<div class="callout"><p><strong>Ejemplo de recuperación.</strong> Un niño tiene una fila con nacimiento <code>201812</code> y vínculo P1, y una segunda fila con vínculo P2 cuyo mes está vacío. Diciembre de 2018 selecciona al niño en la primera búsqueda de ambos módulos. La segunda recupera los dos vínculos, incluso el de la fila sin fecha. Si esa fila informara en cambio un nacimiento válido en <code>201701</code>, el control detectaría dos meses incompatibles para el mismo niño.</p></div>
+<p>Con Parquet, los scripts pueden filtrar en Arrow o recorrer los datos por lotes para acotar el uso de memoria. Con un insumo Stata se seleccionan las columnas y se filtra en R. Después de la lectura se vuelve a comprobar la llave normalizada. Los identificadores se tratan como llaves de texto para conservar sus dígitos en los cruces.</p>
 <p>El panel aporta el sexo registrado de los candidatos y sus tres deciles. El campo <code>run_padre_inn</code> puede identificar a cualquiera de los progenitores. El algoritmo cuenta candidatos identificados de cada sexo después del enlace. Si encuentra un solo padre, toma sus deciles, incluso si falta alguno. Si no identifica padre y encuentra una sola madre, toma los deciles de ella. Las demás combinaciones quedan sin decil parental.</p>
 <figure class="flow-figure" id="figura-prioridad"><div class="diagram-shell"><svg viewBox="0 0 960 391" role="img" aria-labelledby="titulo-svg-prioridad desc-svg-prioridad"><title id="titulo-svg-prioridad">Decisión para asignar el decil parental</title><desc id="desc-svg-prioridad">Se da prioridad a un único varón identificado como progenitor. Cuando no hay un varón identificado, se usa una única mujer identificada. Si el progenitor elegido tiene un decil faltante para el método, ese decil queda faltante.</desc><defs><marker id="flecha-prioridad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#476b66"/></marker></defs><path class="flow-edge" d="M480 91 V128" marker-end="url(#flecha-prioridad)"/><path class="flow-edge" d="M630 162 H640" marker-end="url(#flecha-prioridad)"/><path class="flow-edge" d="M480 196 V234" marker-end="url(#flecha-prioridad)"/><path class="flow-edge" d="M630 267 H640" marker-end="url(#flecha-prioridad)"/><path class="flow-edge" d="M480 304 V326" marker-end="url(#flecha-prioridad)"/><g><rect class="flow-node source" x="330" y="18" width="300" height="73" rx="9"/><text class="flow-title" x="480" y="46" text-anchor="middle">Candidatos con sexo del panel</text><text class="flow-description" x="480" y="69" text-anchor="middle">Contar varones y mujeres por niño</text></g><g><rect class="flow-node decision" x="330" y="128" width="300" height="68" rx="9"/><text class="flow-title" x="480" y="156" text-anchor="middle">¿Un único padre identificado?</text><text class="flow-description" x="480" y="179" text-anchor="middle">n_padres_masc = 1</text></g><g><rect class="flow-node output" x="640" y="128" width="282" height="68" rx="9"/><text class="flow-title" x="781" y="156" text-anchor="middle">Usar el decil del padre</text><text class="flow-description" x="781" y="179" text-anchor="middle">Conserva NA si el decil falta</text></g><g><rect class="flow-node decision" x="330" y="234" width="300" height="70" rx="9"/><text class="flow-title" x="480" y="262" text-anchor="middle">¿Cero padres y una madre?</text><text class="flow-description" x="480" y="285" text-anchor="middle">n_padres_masc = 0 y n_madres_fem = 1</text></g><g><rect class="flow-node output" x="640" y="234" width="282" height="70" rx="9"/><text class="flow-title" x="781" y="262" text-anchor="middle">Usar el decil de la madre</text><text class="flow-description" x="781" y="285" text-anchor="middle">Conserva NA si el decil falta</text></g><g><rect class="flow-node output" x="330" y="326" width="300" height="57" rx="9"/><text class="flow-title" x="480" y="350" text-anchor="middle">Decil sin asignar</text></g><text class="flow-label" x="528" y="219" text-anchor="middle">no</text><text class="flow-label" x="679" y="119" text-anchor="middle">sí</text><text class="flow-label" x="679" y="225" text-anchor="middle">sí</text><text class="flow-label" x="528" y="319" text-anchor="middle">no</text></svg></div><figcaption><strong>Decisión para asignar el decil parental.</strong> Se da prioridad a un único varón identificado como progenitor. Cuando no hay un varón identificado, se usa una única mujer identificada. Si el progenitor elegido tiene un decil faltante para el método, ese decil queda faltante.</figcaption></figure>
 <figure class="source-code"><figcaption><code>analisis_mortalidad_2019_deciles.R</code> · líneas 1154–1158. Selección del primer decil parental. El mismo criterio se aplica a los tres métodos y al módulo de edad 0.</figcaption><pre><code class="language-r">  decil_1_hijo = data.table::fcase(
@@ -183,6 +212,33 @@ footer{padding:1.25rem max(1rem,4vw);border-top:1px solid var(--line);color:var(
     n_padres_masc == 0L &amp; n_madres_fem == 1L, madre_decil_1,
     default = NA_integer_
   ),</code></pre></figure>
+<h3 id="cruce-progenitores">Cruce de progenitores y decisión por niño</h3>
+<p>Cada pareja niño–progenitor se enlaza con el panel de hogares de la corrida, usando <code>run_padre_inn</code> en las relaciones y <code>rut_inn</code> en el panel. El cruce izquierdo conserva los vínculos que no aparecen en el panel. Para construir una sola fila de ingresos por progenitor, el código acepta valores faltantes junto con un valor observado compatible y detiene la etapa si un mismo identificador tiene dos sexos clasificados o dos deciles distintos para una misma definición.</p>
+<figure class="source-code"><figcaption><code>analisis_mortalidad_2019_deciles.R</code> · líneas 1037–1048. <code>all.x = TRUE</code> conserva los pares de filiación. <code>encontrado_ingresos</code> distingue los progenitores enlazados de los que quedan sin fila en el panel.</figcaption><pre><code class="language-r">candidatos &lt;- medir_operacion(
+  "cruce de relaciones con ingresos parentales",
+  merge(
+    relaciones,
+    ingresos,
+    by.x = "run_padre_inn",
+    by.y = "rut_inn",
+    all.x = TRUE,
+    sort = FALSE
+  )
+)
+candidatos[is.na(encontrado_ingresos), encontrado_ingresos := FALSE]</code></pre></figure>
+<p>El código cuenta <strong>identificadores distintos</strong> de padre y madre por niño, usando el sexo disponible en el panel para identificar a los candidatos. Una persona ausente del panel o cuyo sexo es indeterminado queda como vínculo sin clasificar. Después de identificar al progenitor se asignan los tres deciles de esa persona. Cada definición conserva sus propios faltantes.</p>
+<div class="table-scroll" tabindex="0"><table>
+<caption>Cómo cambian la asignación y el estado de auditoría</caption>
+<thead><tr><th scope="col">Padres identificados</th><th scope="col">Madres identificadas</th><th scope="col">Decisión del código</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>Cualquier número</td><td>Se selecciona al padre (<code>PADRE</code>). Si hay varias madres identificadas, también se registra <code>progenitor_ambiguo</code>.</td></tr>
+<tr><td>0</td><td>1</td><td>Se selecciona a la madre (<code>MADRE</code>). Esta rama también se aplica si existe otro vínculo sin clasificar.</td></tr>
+<tr><td>2 o más</td><td>Cualquier número</td><td>Se registra <code>AMBIGUO</code> y los deciles quedan faltantes.</td></tr>
+<tr><td>0</td><td>2 o más</td><td>Se registra <code>AMBIGUO</code> y los deciles quedan faltantes.</td></tr>
+<tr><td>0</td><td>0</td><td>Se registra <code>SIN_PROGENITOR_IDENTIFICADO</code> y los deciles quedan faltantes.</td></tr>
+</tbody></table></div>
+<div class="callout"><p><strong>Ejemplo de asignación.</strong> Si P1 es un padre identificado con deciles (2, faltante, 3) y P2 es una madre identificada con deciles (5, 6, 7), el niño recibe (2, faltante, 3). Si en otra corrida P1 queda sin fila en el panel y P2 sigue siendo la única madre identificada, se asignan (5, 6, 7). Así, la cobertura del panel puede modificar el vínculo utilizado y la disponibilidad de cada decil.</p></div>
+<p>La auditoría separa los vínculos ausentes del panel, los encontrados cuyo sexo queda sin clasificar, y las identificaciones ambiguas. El umbral de supervisión del sexo parental usa como denominador los <em>pares de filiación encontrados en el panel</em>. El módulo avisa si clasifica el sexo en menos del 95&nbsp;% de esos pares. Si no hay ningún progenitor encontrado o clasificable, la etapa se detiene. Consulte <code>auditoria_progenitores_sin_ingresos.csv</code>, <code>auditoria_sexo_parental_desconocido.csv</code> y <code>auditoria_progenitores_ambiguos.csv</code> cuando estén presentes. Las tablas que conservan identificadores se revisan en el entorno institucional.</p>
 <h3>Cómo se arma una fila por persona</h3>
 <ol>
 <li><strong>Unir los dos Parquet infantiles.</strong> Los nacidos en 2018 pueden aparecer en ambos. Se consolida el registro por <code>rut_inn</code>. El código completa valores faltantes compatibles, verifica sexo, mes de nacimiento y deciles parentales en el solape, y detiene la corrida si detecta discrepancias incompatibles.</li>
@@ -199,6 +255,32 @@ footer{padding:1.25rem max(1rem,4vw);border-top:1px solid var(--line);color:var(
   }
   indice &lt;- match(poblacion$rut_inn, defunciones$rut_inn)
   fecha_def &lt;- (anio * 100L + mes)[indice]</code></pre></figure>
+<h3 id="solapamiento-cohortes">Solapamiento de cohortes y cobertura por método</h3>
+<p>El preparador lee de los dos Parquet infantiles la identidad del niño, el mes de nacimiento, su sexo y los tres deciles heredados. Renombra <code>run_hijo_inn</code> a <code>rut_inn</code> y los campos <code>decil_*_hijo</code> a <code>decil_*_parental</code>. Controla que los años observados correspondan a cada ventana, que cada año esperado esté presente y que cada insumo tenga llaves únicas antes de unirlos. Los niños de 2018 pueden estar en ambos Parquet. La unión conserva una fila por niño, completa valores faltantes y exige igualdad cuando las dos fuentes informan el mismo atributo.</p>
+<figure class="source-code"><figcaption><code>preparar_poblacion_mensual_2019.R</code> · líneas 182–193. Primero se emparejan los identificadores compartidos. Después se agregan al conjunto de infancia únicamente las filas de <code>edad0</code> que todavía no tienen correspondencia.</figcaption><pre><code class="language-r">  infancia &lt;- leer_cohorte_poblacion_mensual(ruta_base_1_4, "base infantil de edades 1-4", 2014:2018, deciles_parentales)
+  edad0 &lt;- leer_cohorte_poblacion_mensual(ruta_base_edad0, "base infantil de edad 0", 2018:2019, deciles_parentales)
+  coincidencia &lt;- match(edad0$rut_inn, infancia$rut_inn)
+  completar_coincidencias_poblacion_mensual(
+    infancia, edad0, coincidencia, c(columnas_demograficas, deciles_parentales), "las dos bases infantiles"
+  )
+  controles &lt;- c(
+    filas_base_infantil_1_4 = nrow(infancia),
+    filas_base_infantil_edad0 = nrow(edad0),
+    personas_en_ambas_bases_infantiles = sum(!is.na(coincidencia))
+  )
+  infancia &lt;- data.table::rbindlist(list(infancia, edad0[is.na(coincidencia)]))</code></pre></figure>
+<p>Al enlazar esta unión con el panel, un sexo faltante en la base infantil se puede completar con un valor compatible del panel. También se puede completar el sexo o el mes faltante del panel con el dato infantil. El preparador comprueba el mes en el panel después del cruce y excluye a las personas cuyo sexo sigue sin clasificar. Los deciles administrativos y parentales quedan como columnas separadas en la misma fila. Los datos de defunción utilizados por el motor mensual provienen del enlace MINSAL que se describe arriba.</p>
+<div class="table-scroll" tabindex="0"><table>
+<caption>Lectura de las coberturas para el seguimiento de 2019</caption>
+<thead><tr><th scope="col">Disponibilidad de los insumos</th><th scope="col">Uso en la población armonizada y el seguimiento</th></tr></thead>
+<tbody>
+<tr><td>Cohorte infantil y panel</td><td>La fila conserva ambos conjuntos de deciles. Cada tramo toma el conjunto que corresponde a su edad cumplida. Si un niño nacido en 2014 cumple 5 años durante 2019, puede contribuir con decil parental a los 4 y con decil administrativo desde el cumpleaños.</td></tr>
+<tr><td>Sólo cohorte infantil</td><td>La fila conserva los deciles parentales que estén disponibles. Si llega a 5 años durante 2019, el tramo posterior al cumpleaños queda sin decil administrativo y se contabiliza en la pérdida por decil de cada método.</td></tr>
+<tr><td>Sólo panel, nacimiento hasta diciembre de 2014</td><td>Se incorpora la fila con los deciles administrativos que estén disponibles. Para un nacido en 2014 el tramo previo al quinto cumpleaños queda sin decil parental y el posterior puede contribuir con su decil administrativo.</td></tr>
+<tr><td>Sólo panel, nacimiento desde 2015</td><td>Se cuenta en la auditoría de preparación. Durante 2019 aún no alcanza los 5 años, por lo que su clasificación requeriría el vínculo parental de la cohorte infantil.</td></tr>
+</tbody></table></div>
+<p><strong>Controles de los archivos.</strong> En <code>auditoria_poblacion_mensual.csv</code>, revise el solapamiento entre las bases infantiles, el cruce con el panel y los conteos sin decil de cada fuente por método. Después, en <code>auditoria.csv</code> y <code>auditoria_edad_sexo.csv</code>, compruebe qué parte del tiempo seguido y del peso de las defunciones queda sin decil por edad, sexo y método. El primer control cuenta registros. El segundo mide persona-años y pesos de defunción efectivamente fuera del análisis. La pérdida de cobertura se puede comparar entre hogares laxos y estrictos, incluso si las dos corridas usan la misma fuente de filiación.</p>
+<p class="tech"><strong>Verificación del enlace final.</strong> El motor elimina duplicados exactos antes de normalizar <code>diag1</code> y <code>diag2</code>. Dos filas del mismo identificador que difieren sólo en el uso del punto, por ejemplo <code>P07.3</code> y <code>P073</code>, pueden activar el control de defunciones incompatibles. Si ocurre, revise la equivalencia de los registros en la fuente antes de volver a ejecutar.</p>
 </section>
 
 <section>
@@ -226,6 +308,23 @@ footer{padding:1.25rem max(1rem,4vw);border-top:1px solid var(--line);color:var(
   meses_anterior[nacido_2019 | !incluido] &lt;- 0
   meses_nueva[!incluido] &lt;- 0</code></pre></figure>
 <div class="callout"><p><strong>Ejemplo ilustrativo.</strong> Una persona de 59 años el 1 de enero de 2019 que cumple 60 en julio y muere en octubre aporta 6,5 meses a los 59 años y 3 meses a los 60, con la convención de mitad de mes. Su defunción aporta un peso de 1 a los 60 años.</p></div>
+<h3 id="mensual-reloj">El reloj mensual y el peso de cada evento</h3>
+<p>El código convierte AAAAMM a meses desde enero de 2019. Enero de 2019 vale 0, julio vale 6 y el comienzo de enero de 2020 vale 12. Un nacimiento anterior a 2019 tiene índice negativo. El resto de dividir su índice por 12 identifica el mes del cumpleaños, y el cociente entero permite calcular la edad con que llega a enero. La exposición se obtiene intersectando ese reloj individual con el año de observación. Para un recién nacido, el tiempo empieza en su mes de nacimiento y su tramo anterior recibe peso cero.</p>
+<p>Si cumpleaños y defunción están en meses diferentes, basta su orden para identificar la edad de la muerte. Si caen en el mismo mes, llame <var>U</var> al momento del cumpleaños y <var>V</var> al de la muerte dentro del mes. El modelo supone que ambos son uniformes e independientes. El evento se asigna a la edad previa con probabilidad <var>P</var>(<var>V</var> &lt; <var>U</var>) = ½ y a la edad siguiente con probabilidad ½. El tiempo esperado antes del cumpleaños o de la muerte es <var>E</var>[min(<var>U</var>, <var>V</var>)] = ⅓ de mes. El tiempo esperado después del cumpleaños, contando cero cuando la persona muere primero, es <var>E</var>[max(<var>V</var> − <var>U</var>, 0)] = ⅙ de mes. Para nacimiento y defunción dentro del mismo mes se conoce el orden y la duración esperada condicionada a ese orden es ⅓ de mes, íntegramente a edad 0.</p>
+<figure class="source-code"><figcaption><code>horiuchi_seguimiento_mensual_2019.R</code> · líneas 977–990. Primero se verifica la conservación del tiempo. Después se comprueba que cada defunción de 2019 sume un peso de uno y que ambos tramos con peso de muerte tengan exposición positiva.</figcaption><pre><code class="language-r">  esperado &lt;- salida - ifelse(nacido_2019, b + 0.5, 0)
+  esperado[mismo_mes &amp; nacido_2019] &lt;- 1/3
+  esperado[!incluido] &lt;- 0
+  if (any(abs(meses_anterior + meses_nueva - esperado) &gt; TOLERANCIA_QX) ||
+      any(meses_anterior &lt; 0 | meses_nueva &lt; 0 | esperado &gt; 12)) {
+    stop("No cierra el tiempo individual de seguimiento.")
+  }
+  peso_anterior &lt;- antes + 0.5 * (mismo_mes &amp; !nacido_2019)
+  peso_nueva &lt;- despues + 0.5 * (mismo_mes &amp; !nacido_2019) + (mismo_mes &amp; nacido_2019)
+  if (any(abs(peso_anterior + peso_nueva - as.numeric(muerte)) &gt; TOLERANCIA_QX) ||
+      any(peso_anterior &gt; 0 &amp; meses_anterior &lt;= 0) ||
+      any(peso_nueva &gt; 0 &amp; meses_nueva &lt;= 0)) {
+    stop("No cierran las muertes individuales o existe una muerte sin exposicion.")
+  }</code></pre></figure>
 <h3 id="mensual-reglas-edad">Decil parental, decil administrativo y clasificación de causa</h3>
 <p>Cada tramo de seguimiento usa la edad alcanzada y la clasificación que le corresponde. Antes de cumplir cinco años, se aplica el decil parental de acuerdo con la regla del proyecto. Se prioriza al padre identificado de forma única y se usa la madre identificada de forma única cuando no se identifica padre. Desde el quinto cumpleaños se usa el decil administrativo asignado a la propia persona en el panel estricto o laxo de esa corrida. Un cumpleaños de cinco años puede cambiar tanto la edad como el decil. Por ejemplo, ante defunción en el mismo mes, el peso 0,5 anterior se asigna con el decil parental y el peso 0,5 posterior con el decil administrativo, si ambos se conocen. Si uno de los deciles falta, ese tramo queda sin clasificación para el método y debe figurar en la auditoría de cobertura.</p>
 <p>Las causas naturales usan el catálogo pediátrico hasta los 17 años y el adulto desde los 18 años. Si una defunción se divide entre ambos tramos, cada parte sigue las reglas de su edad. Las siete causas externas conservan la misma asignación en los dos tramos. El numerador conserva una muerte en total antes de exclusiones de cobertura o del truncamiento. Para comparar contribuciones por causa entre variantes hay que cotejar la misma definición de causa, incluidas las categorías residuales.</p>
@@ -234,6 +333,17 @@ footer{padding:1.25rem max(1rem,4vw);border-top:1px solid var(--line);color:var(
       if (cierre == &quot;abierto_100_mas&quot;) edad &lt;- pmin(edad, 100L)
       en_dominio &lt;- edad %in% EDADES_QX_0_100
       incluido &lt;- en_dominio &amp; !is.na(decil) &amp; periodo$meses &gt; 0</code></pre></figure>
+<h3 id="mensual-transicion-cinco">Qué ocurre cuando un niño cumple cinco años</h3>
+<p>La edad 5 en 2019 combina tiempo de nacidos en 2013 antes de cumplir seis y de nacidos en 2014 después de cumplir cinco. La transición importa porque el rango parental clasifica hasta los 4 años y el rango administrativo de la propia persona clasifica desde los 5. En una misma persona, las dos edades pueden asignarse a deciles diferentes. La disponibilidad también puede variar entre <code>decil_1_prom</code>, <code>decil_2_prom</code> y <code>decil_3_prom</code>.</p>
+<div class="table-scroll" tabindex="0"><table>
+<caption>Ejemplo ficticio de cumpleaños y defunción en julio de 2019</caption>
+<thead><tr><th scope="col">Tramo</th><th scope="col">Rango en este método</th><th scope="col">Exposición inicial</th><th scope="col">Peso de muerte</th></tr></thead>
+<tbody>
+<tr><th scope="row">Edad 4</th><td>Parental D2</td><td>6 meses completos más ⅓ de julio</td><td>0,5</td></tr>
+<tr><th scope="row">Edad 5</th><td>Administrativo D4</td><td>⅙ de julio</td><td>0,5</td></tr>
+<tr><th scope="row">Total antes de clasificar por decil</th><td>Dos tramos</td><td>6½ meses, equivalentes a 6½/12 persona-años</td><td>1,0</td></tr>
+</tbody></table></div>
+<p>Si falta el decil administrativo, este método conserva el tramo de edad 4 y registra el tramo de edad 5 en <code>E_sin_decil</code> y <code>D_sin_decil</code>. Quedan fuera ⅙ de los 6½ meses, alrededor del 2,6&nbsp;% del tiempo de este niño, y 0,5 del peso de la defunción. Por eso conviene revisar la cobertura del tiempo y la cobertura de los eventos por separado. La auditoría agregada del preparador contabiliza faltantes administrativos de nacidos en 2014 por método. Una revisión por cohorte de nacimiento, sexo y combinación de ambos deciles requiere tabular estos cruces a partir de los insumos en el entorno RIS.</p>
 </section>
 
 <section>
@@ -251,6 +361,25 @@ footer{padding:1.25rem max(1rem,4vw);border-top:1px solid var(--line);color:var(
 <p>La edad cumplida del tramo define el catálogo aplicable. Si el cumpleaños 18 y la defunción ocurren en el mismo mes, el motor asigna un peso de 0,5 a cada edad. La causa detallada de una enfermedad puede cambiar entre los dos tramos. Las siete causas externas mantienen la misma etiqueta. Las defunciones del grupo abierto 100+ usan la rama adulta.</p>
 <p>El motor normaliza ambos diagnósticos a mayúsculas y elimina puntos y espacios. El formato admite tres caracteres y un cuarto carácter alfanumérico opcional. La asignación parte de <code>diag1</code>. Si este campo está ausente, su formato es incompatible o comienza con R, S o T, el motor usa <code>diag2</code> cuando contiene un código de causa externa dentro de V01–Y98. Un <code>diag1</code> externo utilizable conserva prioridad sobre el diagnóstico secundario. Las tablas se refieren a ese diagnóstico seleccionado.</p>
 
+<h3 id="mensual-causa-paso-a-paso">Del par de diagnósticos a la causa que se analiza</h3>
+<ol>
+<li><strong>Normalizar cada campo.</strong> Se quitan puntos y espacios y se convierten las letras a mayúsculas. Así, <code>I21.9</code> y <code>i219</code> siguen el mismo predicado del clasificador.</li>
+<li><strong>Resolver el código a clasificar.</strong> El selector usa <code>diag2</code> únicamente si es externo (V01–Y98) y <code>diag1</code> falta, tiene formato inválido o pertenece a los prefijos R, S o T. El control de formato evalúa la estructura del código. La validez del diagnóstico como causa básica requiere verificar el diccionario y el registro. Un diagnóstico principal válido de neoplasia maligna mantiene prioridad ante un secundario externo. La regla opera sobre el par registrado y se documenta con los ejemplos de ambas edades.</li>
+<li><strong>Aplicar dos catálogos a cada peso.</strong> La causa detallada depende de la edad del tramo. La macrocausa aplica la regla común. Cuando dos reglas detalladas podrían cubrir un código, gana la primera condición del clasificador, de modo que categorías residuales como «Otras neoplasias» recogen el remanente de su familia. Si un evento aporta 0,5 a cada edad, cada tramo conserva ese peso y su clasificación correspondiente.</li>
+</ol>
+<p>El conteo de códigos del contraste DEIS–RIS describe qué entradas de CIE-10 pertenecen a cada definición. El efecto sobre la mortalidad requiere aplicar las definiciones a los diagnósticos efectivamente registrados y sumar sus pesos. Un ejemplo para revisar el alcance del selector es <code>R99</code> sin diagnóstico secundario externo. El detalle pediátrico lo clasifica como «Causas mal definidas» y el adulto como «Otra». La diferencia de etiqueta deriva de los catálogos por edad.</p>
+<figure class="source-code"><figcaption><code>horiuchi_seguimiento_mensual_2019.R</code> · líneas 1171–1182. La exposición entra una vez en su celda. Cada evento se registra con sus dos etiquetas y el peso de muerte de la edad correspondiente.</figcaption><pre><code class="language-r">      indices &lt;- which(incluido)
+      exposicion &lt;- data.frame(sexo = sexo[indices], decil = decil[indices],
+                               edad = edad[indices], Ex = periodo$meses[indices] / 12,
+                               Dx = periodo$muertes[indices])
+      eventos &lt;- which(incluido[muertes] &amp; periodo$muertes[muertes] &gt; 0)
+      filas &lt;- muertes[eventos]
+      muertes_causa &lt;- data.frame(
+        sexo = sexo[filas], decil = decil[filas], edad = edad[filas],
+        causa = ifelse(periodo$edad[filas] &lt; 18L, pediatrica[eventos], adulta[eventos]),
+        macrocausa = macrocausa_evento[eventos],
+        Dxc = periodo$muertes[filas]
+      )</code></pre></figure>
 <section aria-labelledby="catalogo-detallado-pediatrico">
   <h3 id="catalogo-detallado-pediatrico">Detalle pediátrico de 0 a 17 años</h3>
   <p>El catálogo conserva el detalle perinatal, de malformaciones, de cáncer pediátrico, de infecciones y de enfermedades respiratorias y neurológicas. En las neoplasias se evalúan primero las categorías pediátricas específicas. En el capítulo cardiovascular, las isquémicas, cerebrovasculares e hipertensivas preceden al grupo restante.</p>
@@ -463,6 +592,26 @@ footer{padding:1.25rem max(1rem,4vw);border-top:1px solid var(--line);color:var(
   tasas$mxc &lt;- tasas$Dxc / tasas$Ex
   fraccion &lt;- ifelse(tasas$Dx &gt; 0, tasas$Dxc / tasas$Dx, 0)
   tasas$qxc_anual_modelado &lt;- fraccion * -expm1(-tasas$Dx / tasas$Ex)</code></pre></figure>
+<h3 id="mensual-leer-tasas">Cómo se pasa de las personas a una fila de tasas</h3>
+<p>Primero se agregan <var>E</var><sub>x</sub> y <var>D</var><sub>x</sub> por sexo, decil y edad, dentro de un método de ingreso y un tipo de hogar. El conteo de causas parte de esas mismas defunciones ponderadas y conserva la combinación de etiqueta detallada y macrocausa. Para publicar una clasificación, el motor suma las combinaciones de la etiqueta y verifica que al sumar sus grupos se recupere <var>D</var><sub>x</sub>. Una causa sin muertes recibe un numerador de cero dentro de una celda con persona-tiempo. Una edad sin exposición queda fuera de esa tabla y se registra como problema de cobertura. En los CSV por causa se repite el mismo denominador en todas las categorías. Para sumar exposición por edad o decil se usa <code>mortalidad_total.csv</code>.</p>
+<div class="callout"><p><strong>Ejemplo de riesgos competitivos.</strong> Si una celda anual reúne 400 persona-años y ocho muertes ponderadas, su fuerza total es 0,020 por persona-año y su probabilidad anual de morir por cualquier causa es 1,9801&nbsp;%. Si la causa A aporta cinco muertes y el resto tres, sus fuerzas son 0,0125 y 0,0075 por persona-año. Las probabilidades anuales respectivas son 1,2376&nbsp;% y 0,7425&nbsp;%, obtenidas al repartir la probabilidad total en proporciones 5/8 y 3/8. La suma cierra por cómo se reparte el riesgo total.</p></div>
+<figure class="source-code"><figcaption><code>horiuchi_seguimiento_mensual_2019.R</code> · líneas 1032–1048. Las etiquetas de causa se completan con cero dentro de las celdas observadas. El control exige que sus numeradores reproduzcan el total de muertes de cada sexo, decil y edad.</figcaption><pre><code class="language-r">tasas_por_clasificacion &lt;- function(total, conteo_conjunto, columna, catalogo) {
+  claves &lt;- c("sexo", "decil", "edad")
+  claves_clasificacion &lt;- c(claves, columna)
+  categorias &lt;- setNames(data.frame(catalogo, stringsAsFactors = FALSE), columna)
+  tasas &lt;- merge(total, categorias, by = NULL)
+  if (nrow(conteo_conjunto)) {
+    conteo &lt;- aggregate(conteo_conjunto["Dxc"], conteo_conjunto[claves_clasificacion], sum)
+    tasas &lt;- merge(tasas, conteo, by = claves_clasificacion, all.x = TRUE)
+    tasas$Dxc[is.na(tasas$Dxc)] &lt;- 0
+  } else {
+    tasas$Dxc &lt;- 0
+  }
+
+  cierre_causas &lt;- aggregate(tasas["Dxc"], tasas[claves], sum)
+  control &lt;- merge(total, cierre_causas, by = claves)
+  if (nrow(control) != nrow(total) || any(abs(control$Dx - control$Dxc) &gt; TOLERANCIA_IDENTIDAD_QX)) {
+    stop("No cierran las defunciones para la clasificación: ", columna, ".")</code></pre></figure>
 <h3>De las tasas a los años esperados de vida</h3>
 <p>La tabla aplica las fuerzas de mortalidad estimadas para 2019 a una cohorte hipotética. En cada intervalo anual cerrado, <var>l</var><sub>x</sub> representa a quienes llegan vivos a la edad <var>x</var>. Las muertes esperadas son <var>d</var><sub>x</sub> = <var>l</var><sub>x</sub><var>q</var><sub>x</sub>. Con fuerza constante, los años vividos en el intervalo son <var>L</var><sub>x</sub> = <var>d</var><sub>x</sub>/<var>m</var><sub>x</sub> si la tasa es positiva y <var>L</var><sub>x</sub> = <var>l</var><sub>x</sub> si la tasa es cero. <var>T</var><sub>x</sub> suma esos años desde <var>x</var> hasta el cierre y <var>e</var><sub>x</sub> = <var>T</var><sub>x</sub>/<var>l</var><sub>x</sub> expresa los años esperados restantes.</p>
 <figure class="source-code"><figcaption><code>horiuchi_seguimiento_mensual_2019.R</code> · líneas 233–244. Cálculo de años vividos, acumulación desde el último intervalo y esperanza de vida. El intervalo abierto usa su propia fórmula.</figcaption><pre><code class="language-r">  sin_muertes &lt;- mu_x[cerradas] == 0
@@ -480,12 +629,38 @@ footer{padding:1.25rem max(1rem,4vw);border-top:1px solid var(--line);color:var(
 <h3 id="mensual-cierre">Intervalo abierto 100+ y sensibilidad hasta los 101 años</h3>
 <p>El cierre predeterminado reúne las edades alcanzadas de 100 años o más. El denominador y el numerador incluyen el seguimiento observado de todas esas edades. La probabilidad anual modelada del intervalo se publica por separado. En la tabla de vida se establece una probabilidad eventual de muerte de 1 en 100+ y se estima <var>L</var><sub>100+</sub> = <var>l</var><sub>100</sub>/<var>m</var><sub>100+</sub> bajo fuerza constante. Esto exige exposición y mortalidad positivas en la celda terminal. La tabla no debe generar una fuerza artificial si una celda terminal carece de muertes. La fracción por causa en el intervalo abierto se reparte según los pesos observados de muerte por causa.</p>
 <p>La opción <code>truncado_en_101</code> usa la edad exacta 100 como un intervalo anual ordinario y termina al cumplir 101. Retiene a los sobrevivientes al final del intervalo. Su resultado al nacer es una esperanza temporal hasta los 101 años. Para una persona que cumple 101 durante 2019, sólo se contabiliza el tramo anterior a ese cumpleaños. Un fallecimiento en el mismo mes se reparte con la misma convención de pesos, y sólo la fracción anterior queda incluida en el dominio. La sensibilidad de cierre compara estimandos que difieren en el tratamiento de las edades avanzadas.</p>
+<h3 id="mensual-leer-cierre">Cómo leer las columnas de la tabla y del cierre terminal</h3>
+<div class="table-scroll" tabindex="0"><table>
+<caption>Variables de la tabla de vida y su interpretación</caption>
+<thead><tr><th scope="col">Columna en CSV</th><th scope="col">Qué mide</th></tr></thead>
+<tbody>
+<tr><th scope="row"><code>Ex</code>, <code>Dx</code>, <code>mx</code></th><td>Exposición observada en persona-años, peso de defunciones y tasa estimada de la celda.</td></tr>
+<tr><th scope="row"><code>qx_observado</code>, <code>qx_reconstruido</code></th><td><code>qx_observado</code> es el nombre de la columna que recibe la probabilidad anual modelada a partir de <code>mx</code>. <code>qx_reconstruido</code> vuelve a calcular esa probabilidad a partir de <code>mu_x</code> para comprobar consistencia.</td></tr>
+<tr><th scope="row"><code>qx_tabla</code>, <code>px_tabla</code></th><td>Probabilidades utilizadas para avanzar por la tabla. En 100+ abierto, la probabilidad eventual de morir es 1 y la de atravesar el intervalo es 0.</td></tr>
+<tr><th scope="row"><code>lx</code>, <code>dx_tabla</code>, <code>Lx</code>, <code>Tx</code>, <code>ex</code></th><td>Sobrevivientes al inicio, muertes esperadas, años vividos en la edad, años acumulados desde esa edad y años restantes por sobreviviente. <code>dx_tabla</code> pertenece a la cohorte hipotética, mientras que <code>Dx</code> resume las defunciones analíticas del RIS.</td></tr>
+<tr><th scope="row"><code>sobrevivientes_fin_tabla</code></th><td>Sobrevivientes al final del horizonte. Si se trunca, representa a quienes llegan a los 101 años en la cohorte hipotética.</td></tr>
+</tbody></table></div>
+<p>En el cierre abierto, <var>e</var><sub>100</sub> = 1/<var>m</var><sub>100+</sub> = <var>E</var><sub>100+</sub>/<var>D</var><sub>100+</sub>. Su aporte a <var>e</var><sub>0</sub> es la expectativa restante multiplicada por la fracción que alcanza esa edad, <var>l</var><sub>100</sub>/<var>l</var><sub>0</sub>. Si una celda 100+ ficticia reúne 200 persona-años y 40 muertes ponderadas, su tasa es 0,20 por persona-año, la probabilidad anual modelada es 18,13&nbsp;% y la vida restante al entrar a 100+ es 5 años. Si el 2&nbsp;% de la cohorte hipotética alcanza esa edad, este intervalo aporta 0,10 años a <var>e</var><sub>0</sub>. La sensibilidad hasta 101 recalcula la tasa con la edad exacta 100 y cuenta únicamente los años vividos hasta ese cumpleaños.</p>
+<p>En edad 0, la fuerza anual constante resume la mortalidad de todo el primer año de vida. El método usa la exposición mensual para clasificar los eventos y estimar la tasa, y aplica esa misma fuerza anual al construir la tabla. La mortalidad neonatal concentrada en los primeros días queda promediada en ese intervalo.</p>
 </section>
 
 <section id="horiuchi">
 <h2>Descomposición de Horiuchi por edad y causa</h2>
 <p>El contraste directo mide <var>e</var><sub>0</sub>(D10) − <var>e</var><sub>0</sub>(D1) en cada sexo y método de ingreso. El código compara vectores de fuerzas de mortalidad con una celda por edad y combinación de causa detallada y macrocausa. La tabla de vida depende de la suma de las fuerzas a cada edad. El algoritmo recorre un segmento recto entre los dos perfiles y, en cada paso, calcula cuánto cambia la esperanza de vida al perturbar cada fuerza alrededor del punto medio. Acumula estos cambios para obtener la contribución de cada celda, en años.</p>
 <p>Un aporte positivo aumenta la diferencia en el sentido D10 menos D1. El motor usa el mismo funcional y cierre en los extremos y en todos los puntos intermedios. Verifica que la suma de las contribuciones reproduzca la brecha con una tolerancia de 0,001 años. El maestro usa 100 pasos por defecto.</p>
+<h3 id="horiuchi-integracion">Qué evalúa el algoritmo en cada paso</h3>
+<p>La unidad de análisis es una corrida de hogar estricto o laxo, un sexo y una definición de ingreso. Para un par de deciles, sea <var>F</var>(<var>θ</var>) la esperanza de vida al nacer que resulta de aplicar la tabla de vida a un perfil <var>θ</var> de fuerzas de mortalidad. El programa calcula esa función para las tasas del decil inicial y el final. La diferencia de los dos resultados es la brecha que se quiere descomponer.</p>
+<p>El índice <var>j</var> identifica una combinación de edad, causa detallada y macrocausa. Al evaluar <var>F</var>, se suman las fuerzas de todas las combinaciones de causas a cada edad. Se obtiene la supervivencia de la cohorte de tabla con exp(−<var>μ</var><sub>x</sub>) en cada año de edad y se emplea el cierre elegido para la corrida. Esta regla permite que una misma reducción de la fuerza tenga efectos distintos según la supervivencia hasta esa edad y los años que queda por vivir bajo el resto del perfil.</p>
+<p class="formula"><var>θ</var>(<var>t</var>) = <var>θ</var><sup>inicial</sup> + <var>t</var>Δ, con Δ = <var>θ</var><sup>final</sup> − <var>θ</var><sup>inicial</sup> y 0 ≤ <var>t</var> ≤ 1.<br>
+<var>C</var><sub>j</sub> = Δ<sub>j</sub> ∫<sub>0</sub><sup>1</sup> ∂<var>F</var>(<var>θ</var>(<var>t</var>))/∂<var>θ</var><sub>j</sub> d<var>t</var>.</p>
+<p>La expresión pondera el cambio de fuerza de la celda por el efecto marginal que tiene a lo largo de la trayectoria completa. La regla de la cadena da ∑<sub>j</sub> <var>C</var><sub>j</sub> = <var>F</var>(<var>θ</var><sup>final</sup>) − <var>F</var>(<var>θ</var><sup>inicial</sup>) en el límite de la integración. Las estimaciones de cada celda y de sus agregados se expresan en años de esperanza de vida.</p>
+<ol>
+<li><strong>Dividir el cambio.</strong> Con <code>N</code> pasos, el incremento de cada celda por paso es δ<sub>j</sub> = Δ<sub>j</sub>/<var>N</var>. El maestro ejecuta 100 pasos por defecto y permite ajustarlos con <code>--n</code>.</li>
+<li><strong>Fijar el perfil de referencia de cada paso.</strong> Para el paso <var>s</var>, se evalúa el centro del segmento en <var>t</var> = (<var>s</var> − 0,5)/<var>N</var>. Este perfil ya incorpora los cambios parciales de todas las edades y causas.</li>
+<li><strong>Variar la celda de interés.</strong> Desde ese centro se evalúa la esperanza de vida con +δ<sub>j</sub>/2 y con −δ<sub>j</sub>/2 para la celda <var>j</var>, mientras se mantienen fijas las demás fuerzas. En el código sólo se actualiza el total de la edad asociada a <var>j</var>. La diferencia de las dos evaluaciones ya incorpora la magnitud y dirección del incremento del paso.</li>
+<li><strong>Acumular el aporte.</strong> Se suman las diferencias de los <var>N</var> pasos para cada celda. Una fuerza idéntica en ambos deciles tiene δ<sub>j</sub> = 0 y aporte cero. Si la fuerza cae al pasar del inicial al final, +δ<sub>j</sub>/2 reduce la mortalidad y genera un aporte positivo en la dirección final menos inicial.</li>
+</ol>
+<p class="source">La función de esperanza de vida por fuerza total está en <code>horiuchi_seguimiento_mensual_2019.R</code>, líneas 281–312. La integración está en las líneas 417–458 y los controles de la identidad en las líneas 507–531. El parámetro de la corrida se define en <code>ejecutar_horiuchi_mensual_2019.R</code>, líneas 42 y 146–149.</p>
 <figure class="source-code"><figcaption><code>horiuchi_seguimiento_mensual_2019.R</code> · líneas 430–455. Integración numérica. La perturbación modifica una fuerza a la vez y la diferencia centrada mide su aporte en ese paso.</figcaption><pre><code class="language-r">  delta &lt;- diferencia / N
   contribucion &lt;- numeric(length(pars1))
   indice_edad &lt;- ((seq_along(pars1) - 1L) %% n_edades) + 1L
@@ -525,6 +700,26 @@ footer{padding:1.25rem max(1rem,4vw);border-top:1px solid var(--line);color:var(
 }</code></pre></figure>
 <p>La salida por edad conserva cada año desde 0 y representa la edad 100 como 100+ en la especificación principal. La salida por tramos agrupa 0, 1–4, 5–17, 18–39, 40–64, 65–79 y 80+ para ese cierre. En la sensibilidad truncada el último tramo es 80–100. La salida por macrocausa agrega todos los tramos.</p>
 
+<h4 id="horiuchi-construccion-grilla">Cómo pasan las defunciones a un vector de tasas</h4>
+<ol>
+<li>El código suma las fracciones de defunción <var>D</var><sub>x,c,m</sub> por edad <var>x</var>, causa detallada <var>c</var> y macrocausa <var>m</var>, dentro de cada sexo, decil y definición de ingreso. Cada intersección se divide por la exposición común <var>E</var><sub>x</sub> de esa edad y estrato. Por ejemplo, una fracción de defunción de 0,5 con 250 persona-años aporta una fuerza de 0,002 por persona-año a su intersección.</li>
+<li>Para cada combinación de causa detallada y macrocausa observada en la corrida se ordenan las 101 posiciones de edad. La llave <code>edad + causa + macrocausa</code> alinea en la misma posición las tasas de ambos deciles. Una combinación sin muertes en un decil tiene fuerza cero si hay exposición en la edad. La disponibilidad de la tabla, que exige cobertura por edad, se verifica antes de construir el vector.</li>
+<li>El motor vuelve a sumar las columnas de causas por edad y verifica que coincidan con <var>m</var><sub>x</sub> = <var>D</var><sub>x</sub>/<var>E</var><sub>x</sub>. Después de calcular los aportes de Horiuchi en la grilla, los suma por edad y causa detallada para una salida, y por edad y macrocausa para la otra.</li>
+</ol>
+<figure class="source-code"><figcaption><code>horiuchi_seguimiento_mensual_2019.R</code> · líneas 1341–1353. El vector se inicializa en cero y se completa por llave. La comprobación con la tasa total usa el mismo orden de edades en los dos objetos.</figcaption><pre><code class="language-r">      fuerzas[disponibles] &lt;- lapply(disponibles, function(decil) {
+        filas &lt;- bloque[bloque$decil == decil, ]
+        posicion &lt;- with(filas, match(paste(edad, causa, macrocausa), clave_grilla))
+        if (anyNA(posicion) || anyDuplicated(posicion)) stop("Grilla causal conjunta incompatible.")
+        vector &lt;- numeric(nrow(grilla))
+        vector[posicion] &lt;- filas$mxc
+        total &lt;- tasa[tasa$decil == decil, ]
+        mx &lt;- total$mx[match(EDADES_QX_0_100, total$edad)]
+        suma &lt;- rowSums(matrix(vector, nrow = length(EDADES_QX_0_100)))
+        if (anyNA(mx) || any(abs(mx - suma) &gt; TOLERANCIA_IDENTIDAD_QX)) {
+          stop("Las tasas conjuntas no reproducen la mortalidad total.")
+        }
+        vector</code></pre></figure>
+<div class="callout"><p><strong>Cómo leer los agregados.</strong> Para saber cuánto aporta el cáncer, use la macrocausa con todas las intersecciones pertinentes. Para ver qué parte de ese aporte correspondió a próstata, consulte la contribución detallada de C61. Ambas cifras provienen de la misma descomposición. Para saber cuánto aportaron todas las causas a los 65 años, sume las filas de esa edad en cualquiera de los dos catálogos.</p></div>
 <h3 id="mensual-deciles-adyacentes">Descomposición entre deciles adyacentes</h3>
 <p>Para cada sexo y cada uno de los tres métodos de ingreso, el motor calcula nueve contrastes en el mismo sentido, de D1 a D2, de D2 a D3 y así hasta D9 a D10. Cada contraste compara los dos perfiles de fuerza de mortalidad por edad y causa, usa el mismo cierre de la tabla de vida y entrega aportes en años. El signo de la brecha y de sus aportes corresponde al decil final menos el inicial. Un aporte positivo aumenta esa diferencia, incluso cuando la brecha del par es negativa.</p>
 <p class="tech">Al sumar las nueve brechas, las esperanzas de vida de los deciles interiores se cancelan. La identidad es ∑<sub>k=1</sub><sup>9</sup>[<var>e</var><sub>0</sub>(D<sub>k+1</sub>) − <var>e</var><sub>0</sub>(D<sub>k</sub>)] = <var>e</var><sub>0</sub>(D10) − <var>e</var><sub>0</sub>(D1).</p>
@@ -535,6 +730,67 @@ footer{padding:1.25rem max(1rem,4vw);border-top:1px solid var(--line);color:var(
     horiuchi_edad_causa_deciles_adyacentes = armar_aportes_adyacentes(contribuciones_adyacentes, aportes, &quot;causa&quot;),
     horiuchi_edad_macrocausa_deciles_adyacentes = armar_aportes_adyacentes(contribuciones_macro_adyacentes, aportes_macro, &quot;macrocausa&quot;),
     horiuchi_edad_causa_suma_adyacentes = suma_detalle</code></pre></figure>
+<h4 id="horiuchi-ejemplo-trayectorias">Ejemplo numérico de cómo cambia la atribución</h4>
+<p>Suponga dos perfiles extremos, A y C, y un perfil intermedio, B. Cada perfil tiene dos celdas. En esta tabla simplificada, una celda representa el primer año de vida con fuerza <var>a</var> y la otra un intervalo abierto a partir del primer cumpleaños con fuerza <var>b</var>. Es un ejemplo ilustrativo de la trayectoria. El cálculo RIS emplea edades simples y sus cruces causales hasta el cierre de la corrida.</p>
+<p class="formula"><var>F</var>(<var>a</var>, <var>b</var>) = [1 − exp(−<var>a</var>)]/<var>a</var> + exp(−<var>a</var>)/<var>b</var>.</p>
+<div class="table-scroll" tabindex="0"><table>
+<caption>Fuerzas hipotéticas y esperanza de vida del ejemplo</caption>
+<thead><tr><th scope="col">Perfil</th><th scope="col">Fuerza en el primer año</th><th scope="col">Fuerza en el intervalo abierto</th><th scope="col">Esperanza de vida en años</th></tr></thead>
+<tbody>
+<tr><th scope="row">A</th><td>0,10</td><td>0,20</td><td>5,4758</td></tr>
+<tr><th scope="row">B</th><td>0,06</td><td>0,19</td><td>5,9272</td></tr>
+<tr><th scope="row">C</th><td>0,04</td><td>0,12</td><td>8,9868</td></tr>
+</tbody></table></div>
+<div class="table-scroll" tabindex="0"><table>
+<caption>Descomposición con 100 pasos por segmento, en años</caption>
+<thead><tr><th scope="col">Trayectoria</th><th scope="col">Brecha de esperanza de vida</th><th scope="col">Aporte del primer año</th><th scope="col">Aporte del intervalo abierto</th></tr></thead>
+<tbody>
+<tr><th scope="row">Directa A → C</th><td>3,5110</td><td>0,3868</td><td>3,1242</td></tr>
+<tr><th scope="row">A → B</th><td>0,4514</td><td>0,2084</td><td>0,2430</td></tr>
+<tr><th scope="row">B → C</th><td>3,0596</td><td>0,1347</td><td>2,9249</td></tr>
+<tr><th scope="row">Suma A → B → C</th><td>3,5110</td><td>0,3431</td><td>3,1680</td></tr>
+</tbody></table></div>
+<p>El punto B adelanta buena parte de la reducción de mortalidad del primer año. Esa reducción ocurre cuando la mortalidad posterior aún es alta y los años de vida que se ganan por sobrevivir al primer año son menores. En el segundo tramo, la reducción de mortalidad posterior beneficia a más sobrevivientes del primer año. El paso por B atribuye unos 0,044 años menos al primer año y unos 0,044 años más al intervalo posterior. La brecha de A a C es igual en los dos recorridos. Los redondeos de las celdas pueden afectar la suma mostrada.</p>
+<details><summary>Código R para reproducir el ejemplo</summary>
+<p>Este código ilustrativo usa la misma regla de diferencias centradas sobre una tabla simplificada de dos intervalos.</p>
+<pre><code class="language-r">vida &lt;- function(mu) {
+  -expm1(-mu[1]) / mu[1] + exp(-mu[1]) / mu[2]
+}
+aportes &lt;- function(inicial, final, pasos = 100L) {
+  cambio &lt;- final - inicial
+  acumulado &lt;- numeric(length(cambio))
+  for (paso in seq_len(pasos)) {
+    centro &lt;- inicial + cambio * (paso - 0.5) / pasos
+    for (j in seq_along(cambio)) {
+      incremento &lt;- rep(0, length(cambio))
+      incremento[j] &lt;- cambio[j] / (2 * pasos)
+      acumulado[j] &lt;- acumulado[j] +
+        vida(centro + incremento) - vida(centro - incremento)
+    }
+  }
+  acumulado
+}
+A &lt;- c(0.10, 0.20)
+B &lt;- c(0.06, 0.19)
+C &lt;- c(0.04, 0.12)
+rbind(
+  directo = aportes(A, C),
+  por_B = aportes(A, B) + aportes(B, C)
+)</code></pre>
+</details>
+<h4 id="horiuchi-controles-cobertura">Disponibilidad y controles numéricos</h4>
+<p>La tabla de cada decil exige exposición en todas las edades del dominio y, con cierre abierto, defunciones con peso positivo a partir de los 100 años. Si falla D1 o D10, la etapa se detiene e indica el método, sexo, decil y las edades afectadas. Cuando falta, por ejemplo, D5, el contraste directo queda disponible si los extremos tienen cobertura. Los pares D4–D5 y D5–D6 figuran con <code>par_disponible = FALSE</code> en <code>brechas_deciles_adyacentes.csv</code>; las filas de esos pares conservan el indicador de disponibilidad, con la brecha y la suma de aportes vacías. Los dos CSV de contribuciones incluyen sólo pares calculables. El indicador <code>cadena_completa = FALSE</code> deja sin valor tanto el aporte acumulado como su diferencia con el aporte directo.</p>
+<div class="table-scroll" tabindex="0"><table>
+<caption>Identidades verificadas por el motor</caption>
+<thead><tr><th scope="col">Qué comprueba</th><th scope="col">Cómo se calcula</th><th scope="col">Criterio del código</th></tr></thead>
+<tbody>
+<tr><th scope="row">Coherencia de las tasas</th><td>Suma de las fuerzas de la grilla frente a la tasa total de cada edad.</td><td>Diferencia absoluta ≤ 10<sup>−10</sup> por edad.</td></tr>
+<tr><th scope="row">Extremos del contraste</th><td>Esperanzas de vida al nacer en Horiuchi frente a las tablas de los dos deciles.</td><td>Diferencia absoluta &lt; 10<sup>−8</sup> años por extremo.</td></tr>
+<tr><th scope="row">Residuo de integración</th><td>Suma de aportes por celda menos la brecha en esperanza de vida.</td><td>Residuo absoluto ≤ 0,001 años por contraste.</td></tr>
+<tr><th scope="row">Dos catálogos</th><td>Total de aportes por edad de causa detallada frente al total de macrocausas.</td><td>Diferencia absoluta ≤ 10<sup>−10</sup> años por edad.</td></tr>
+<tr><th scope="row">Cierre de la cadena</th><td>En una cadena completa, suma de brechas adyacentes frente a la brecha directa.</td><td>Diferencia absoluta ≤ 10<sup>−8</sup> años.</td></tr>
+</tbody></table></div>
+<p class="source">Controles de cobertura y emisión de resultados en <code>horiuchi_seguimiento_mensual_2019.R</code>, líneas 1293–1318, 1348–1366 y 1389–1425. El residuo se guarda para cada contraste en las salidas de brechas, antes de cualquier redondeo de presentación.</p>
 </section>
 
 <section id="mensual-ejecucion">
@@ -553,6 +809,17 @@ Rscript --vanilla ejecutar_horiuchi_mensual_2019.R --hogar=laxo</code></pre></fi
 <tr><th scope="row"><code>preparar_poblacion_mensual_2019.R</code></th><td>Consolida la población individual, normaliza AAAAMM, une los deciles parentales y administrativos y exporta el Parquet armonizado y su auditoría. Líneas 172–285.</td></tr>
 <tr><th scope="row"><code>horiuchi_seguimiento_mensual_2019.R</code></th><td>Enlaza MINSAL (1066–1133), calcula persona-tiempo y pesos de defunción (951–999), estima mortalidad por edad y causa (1154–1267), construye la tabla de vida (182–279), integra contribuciones de Horiuchi (417–532) y arma las salidas directas y adyacentes (1279–1468).</td></tr>
 </tbody></table></div>
+<h3 id="mensual-progreso">Cómo seguir una ejecución y distinguir productos parciales</h3>
+<div class="table-scroll" tabindex="0"><table>
+<caption>Mensajes y archivos que permiten ubicar la corrida</caption>
+<thead><tr><th scope="col">Etapa</th><th scope="col">Cómo reconocerla</th><th scope="col">Qué verificar al terminar</th></tr></thead>
+<tbody>
+<tr><th scope="row">1. Filiación 2014–2018</th><td>La consola marca <code>mortalidad_1_4</code>. El módulo busca identificadores infantiles en SRCeI, recupera vínculos y enlaza el panel.</td><td>El Parquet individual tiene una fila por niño y los tres campos de decil parental. Los mensajes y archivos de etapa permiten revisar cuándo termina la lectura y el enlace.</td></tr>
+<tr><th scope="row">2. Filiación 2018–2019</th><td>La consola marca <code>mortalidad_edad0</code>. Aplica la búsqueda de filiación a las cohortes más recientes.</td><td>El Parquet individual aporta fechas mensuales y la información para consolidar el solape de nacidos en 2018.</td></tr>
+<tr><th scope="row">3. Preparación</th><td>El mensaje «Entradas leídas» muestra las filas del panel y de las cohortes infantiles, después de leer los insumos de esa etapa.</td><td>Compruebe el Parquet armonizado, la auditoría de población y la marca de finalización de preparación.</td></tr>
+<tr><th scope="row">4. Mortalidad, tabla de vida y Horiuchi</th><td>El motor anuncia la lectura de la población y las defunciones, luego la agregación de exposición y causas para cada método de ingreso. Al guardar resultados muestra los nombres de los CSV escritos.</td><td>El motor escribe primero tasas y auditorías. La tabla y las descomposiciones salen después. Si falla un extremo D1/D10, los archivos iniciales pueden existir aunque falten los CSV de tablas y contribuciones.</td></tr>
+</tbody></table></div>
+<p>Los avisos periódicos muestran el tiempo transcurrido en la etapa y cuánto lleva sin emitir mensajes. Son indicadores de actividad. Los tiempos de corridas comparables pueden servir para estimar la duración restante. Para declarar la corrida completa, revise el estado de cada etapa en <code>manifest.csv</code> y la marca <code>EJECUCION_COMPLETA.txt</code> en la raíz de la corrida. Si hay una falla, revise <code>EJECUCION_FALLIDA.txt</code> y los registros de la etapa indicada. El prechequeo del maestro verifica la presencia de <code>fecha_nacimiento_aaaamm</code> y los tres deciles en el Parquet seleccionado. Ejecute ese chequeo con ambos paneles.</p>
 </section>
 
 <section id="productos">
@@ -583,6 +850,26 @@ Rscript --vanilla ejecutar_horiuchi_mensual_2019.R --hogar=laxo</code></pre></fi
 <li>Revise <code>cobertura_tablas.csv</code> por sexo, método y decil. El cierre abierto requiere exposición y mortalidad positivas en 100+. Revise <code>par_disponible</code> para cada comparación adyacente y <code>cadena_completa</code> antes de interpretar su suma por causa.</li>
 <li>Al comparar hogares, coteje la cobertura de filiación y de decil, las fechas, los denominadores, el cierre y la coherencia de las causas. Las dos definiciones de hogar pueden cambiar tanto la composición de las personas analizadas como su posición en la distribución.</li>
 </ul>
+<h3 id="mensual-dos-balances">Dos balances para interpretar las pérdidas de cobertura</h3>
+<div class="table-scroll" tabindex="0"><table>
+<caption>Qué universo controla cada balance</caption>
+<thead><tr><th scope="col">Balance</th><th scope="col">Comparación</th><th scope="col">Cómo se revisa</th></tr></thead>
+<tbody>
+<tr><th scope="row">De las fuentes a la población armonizada</th><td>Distingue las personas recuperadas en SRCeI, el panel y el registro de defunciones de las que llegan al Parquet que usa el motor.</td><td><code>auditoria_poblacion_mensual.csv</code> registra el solape infantil, los registros sólo en el panel o sólo en las cohortes y las exclusiones. Para conciliar también las defunciones ausentes de la población armonizada, hay que cruzar los conteos de los archivos de origen dentro del entorno RIS. El motor filtra MINSAL a los identificadores armonizados antes de estimar.</td></tr>
+<tr><th scope="row">De la población armonizada a la estimación</th><td>Reconstruye qué parte del tiempo seguido y de los eventos enlazados entra al estimador y qué parte queda fuera por decil faltante o por el dominio de edades.</td><td><code>auditoria_edad_sexo.csv</code> entrega el balance por sexo, método y edad; <code>auditoria.csv</code> lo resume por método. Se aplica primero el dominio de edad, por lo que un tramo fuera del cierre no se cuenta además como tramo sin decil.</td></tr>
+</tbody></table></div>
+<p class="formula"><var>E</var> seguida = <var>E</var> analizada + <var>E</var> sin decil + <var>E</var> fuera del cierre.<br><var>D</var> seguida = <var>D</var> analizada + <var>D</var> sin decil + <var>D</var> fuera del cierre.</p>
+<p><code>muertes_enlazadas_2019</code> es un conteo de defunciones en la población armonizada. <code>peso_muertes_analizadas</code> suma los pesos conservados después de clasificar cada tramo y puede ser fraccional. Si un niño falta en la población armonizada, su muerte queda fuera del enlace desde el inicio. Ese caso puede coexistir con <code>peso_muertes_sin_decil = 0</code>, porque esta última variable mide únicamente las pérdidas después del enlace. Una comprobación que cierra el segundo balance sigue siendo compatible con pérdidas en el primero.</p>
+<figure class="source-code"><figcaption><code>horiuchi_seguimiento_mensual_2019.R</code> · líneas 1204–1211. El motor concilia exposición y pesos de defunción por sexo y edad antes de guardar la auditoría del método.</figcaption><pre><code class="language-r">    trazas &lt;- do.call(rbind, lapply(periodos, "[[", "auditoria"))
+    trazas &lt;- aggregate(trazas[setdiff(names(trazas), c("edad", "sexo"))],
+                        trazas[c("edad", "sexo")], sum)
+    if (any(abs(trazas$E_seguida - trazas$E_analizada - trazas$E_sin_decil -
+                trazas$E_fuera_cierre) &gt; 1e-8 * pmax(1, trazas$E_seguida)) ||
+        any(abs(trazas$D_seguida - trazas$D_analizada - trazas$D_sin_decil -
+                trazas$D_fuera_cierre) &gt; TOLERANCIA_IDENTIDAD_QX)) {
+      stop("No cierra la auditoria de exposicion y defunciones para ", metodo)</code></pre></figure>
+<h3 id="mensual-hogares-comparacion">Qué cotejar al comparar hogares o definiciones de ingreso</h3>
+<p>Revise los dos balances con la misma fuente de defunciones y el mismo criterio de cierre. Compare las celdas <code>sexo × método × edad</code> alrededor del cambio a decil administrativo y el intervalo 100+. En particular, coteje exposición, peso de defunciones y proporción de personas clasificables. Como los deciles son rangos definidos en cada panel, una diferencia de esperanza de vida entre variantes puede reflejar tanto cambios de clasificación como cambios en las personas que aportan a cada estrato. En la interpretación, identifique la variante del hogar, las edades que más aportan y si el resultado corresponde al contraste directo o a la sucesión de pares adyacentes.</p>
 </section>
 
 <section id="interpretacion">
@@ -590,6 +877,9 @@ Rscript --vanilla ejecutar_horiuchi_mensual_2019.R --hogar=laxo</code></pre></fi
 <p>La tabla de vida sintetiza las tasas de un año calendario. Describe cuántos años viviría en promedio una cohorte hipotética expuesta a esas tasas durante toda la vida. En la edad 0 reúne tiempo y defunciones de nacidos en 2018 y 2019 dentro de la ventana observada. Por eso su probabilidad anual se interpreta como un indicador de período.</p>
 <p>Los aportes de Horiuchi describen cuánto explica cada diferencia de mortalidad en la brecha modelada entre deciles. Por ejemplo, si la brecha D10−D1 fuera 6 años y una causa aportara 0,45 años, esa causa ampliaría en 0,45 años la brecha en el camino de descomposición elegido. Un aporte negativo la reduciría. El estimando es descriptivo y la salida mensual presenta estimaciones puntuales. El residuo de integración mide el cierre numérico de los aportes.</p>
 <p>Al interpretar el perfil por edad, tenga presentes el cambio de decil parental a administrativo al cumplir 5 años, el cambio de catálogo detallado a los 18 y el tratamiento de la edad 100+. Las macrocausas utilizan una regla común a todas las edades.</p>
+<h3 id="mensual-lectura-perfiles">Cómo leer el gradiente y las contribuciones</h3>
+<p>Para describir el gradiente, se reportan las esperanzas de vida de los deciles disponibles y luego las nueve diferencias entre vecinos. Un salto de D1 a D2 puede aportar una parte grande de la diferencia D10−D1 aun cuando cambios posteriores sean pequeños. Dentro de cada salto, un aporte positivo por edad y causa amplía la diferencia en el sentido final menos inicial. Una reducción grande en la fuerza a edades tempranas puede producir un aporte importante en años porque preserva supervivientes durante más tiempo. También importan las tasas de mortalidad del resto de las edades.</p>
+<p>Los aportes cuantifican diferencias entre perfiles de mortalidad observados, con el esquema de clasificación y enlace de la corrida. Interpretarlos como el efecto de modificar el ingreso o de eliminar una causa requeriría un diseño y supuestos distintos. La comparación directa y la cadena por deciles describen dos recorridos distintos sobre esos perfiles.</p>
 </section>
 <section id="glosario">
 <h2>Glosario</h2>
